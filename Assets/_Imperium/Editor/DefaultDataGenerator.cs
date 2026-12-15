@@ -162,18 +162,24 @@ namespace Imperium.EditorTools
             _ => Color.white,
         };
 
-        static T LoadOrCreate<T>(string path) where T : ScriptableObject
+        internal static T LoadOrCreate<T>(string path) where T : ScriptableObject
         {
             var asset = AssetDatabase.LoadAssetAtPath<T>(path);
             if (asset != null) return asset;
 
-            var dir = System.IO.Path.GetDirectoryName(path)?.Replace('\\', '/');
-            if (!string.IsNullOrEmpty(dir) && !AssetDatabase.IsValidFolder(dir))
-                System.IO.Directory.CreateDirectory(dir);
-
+            EnsureFolder(System.IO.Path.GetDirectoryName(path)?.Replace('\\', '/'));
             asset = ScriptableObject.CreateInstance<T>();
             AssetDatabase.CreateAsset(asset, path);
             return asset;
+        }
+
+        /// <summary>Creates a folder (and its parents) through the AssetDatabase, e.g. "Assets/_Imperium/Data/Campaign".</summary>
+        internal static void EnsureFolder(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || AssetDatabase.IsValidFolder(folder)) return;
+            var parent = System.IO.Path.GetDirectoryName(folder)?.Replace('\\', '/');
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(folder));
         }
     }
 }

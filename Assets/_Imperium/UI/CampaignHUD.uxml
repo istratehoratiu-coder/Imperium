@@ -1,0 +1,60 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="CampaignHUD.uss" />
+    <ui:VisualElement name="hud-root" class="hud-root" picking-mode="Ignore">
+
+        <!-- Province name tags, positioned over the 3D map every frame -->
+        <ui:VisualElement name="labels-layer" class="labels-layer" picking-mode="Ignore" />
+
+        <!-- Top bar: faction, resources, turn -->
+        <ui:VisualElement name="top-bar" class="top-bar">
+            <ui:VisualElement name="faction-swatch" class="swatch swatch--large" />
+            <ui:Label name="faction-name" class="faction-name" text="Facțiune" />
+            <ui:VisualElement class="resource">
+                <ui:VisualElement class="resource__icon resource__icon--gold" />
+                <ui:Label class="resource__name" text="Aur" />
+                <ui:Label name="gold-value" class="resource__value" text="0" />
+                <ui:Label name="gold-income" class="resource__income" text="(+0)" />
+            </ui:VisualElement>
+            <ui:VisualElement class="resource">
+                <ui:VisualElement class="resource__icon resource__icon--food" />
+                <ui:Label class="resource__name" text="Hrană" />
+                <ui:Label name="food-value" class="resource__value" text="0" />
+                <ui:Label name="food-income" class="resource__income" text="(+0)" />
+            </ui:VisualElement>
+            <ui:VisualElement class="spacer" picking-mode="Ignore" />
+            <ui:Label name="turn-label" class="turn-label" text="Tura 1" />
+        </ui:VisualElement>
+
+        <!-- Short message after a turn ends -->
+        <ui:VisualElement class="toast-container" picking-mode="Ignore">
+            <ui:Label name="toast" class="toast" picking-mode="Ignore" text="" />
+        </ui:VisualElement>
+
+        <!-- Bottom: province details and end turn -->
+        <ui:VisualElement class="bottom-row" picking-mode="Ignore">
+            <ui:VisualElement name="province-panel" class="panel province-panel">
+                <ui:VisualElement class="province-panel__header">
+                    <ui:VisualElement name="province-swatch" class="swatch" />
+                    <ui:Label name="province-name" class="province-panel__title" text="Provincie" />
+                </ui:VisualElement>
+                <ui:Label name="province-settlement" class="province-panel__line" text="" />
+                <ui:Label name="province-owner" class="province-panel__line" text="" />
+                <ui:VisualElement class="province-panel__yields">
+                    <ui:VisualElement class="resource__icon resource__icon--gold" />
+                    <ui:Label name="province-gold" class="province-panel__yield" text="+0" />
+                    <ui:VisualElement class="resource__icon resource__icon--food" />
+                    <ui:Label name="province-food" class="province-panel__yield" text="+0" />
+                </ui:VisualElement>
+                <ui:Label class="province-panel__section" text="Clădiri" />
+                <ui:VisualElement name="province-buildings" class="province-panel__list" />
+                <ui:Label class="province-panel__section" text="Vecini" />
+                <ui:Label name="province-neighbors" class="province-panel__line province-panel__line--wrap" text="" />
+            </ui:VisualElement>
+            <ui:Label name="selection-hint" class="panel selection-hint" text="Click pe o provincie pentru detalii" />
+            <ui:VisualElement class="spacer" picking-mode="Ignore" />
+            <ui:Button name="end-turn" class="end-turn-button" text="Sfârșit de tură" />
+        </ui:VisualElement>
+
+        <ui:Label class="help-line" picking-mode="Ignore" text="WASD / săgeți: mută camera   ·   Click dreapta + trage: mută harta   ·   Rotiță: zoom   ·   F: centrează pe selecție   ·   Esc: deselectează   ·   Enter: sfârșit de tură" />
+    </ui:VisualElement>
+</ui:UXML>

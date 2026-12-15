@@ -1,0 +1,263 @@
+/* Palette: dark bronze panels, parchment text, gold accents */
+
+.hud-root {
+    flex-grow: 1;
+}
+
+.spacer {
+    flex-grow: 1;
+}
+
+.hidden {
+    display: none;
+}
+
+.swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    margin-right: 8px;
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.6);
+}
+
+.swatch--large {
+    width: 22px;
+    height: 22px;
+}
+
+.panel {
+    background-color: rgba(24, 19, 14, 0.92);
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: rgb(138, 109, 59);
+    padding: 14px 16px;
+}
+
+/* ---------- province tags over the map ---------- */
+
+.labels-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.province-label {
+    position: absolute;
+    translate: -50% -100%;
+    padding: 2px 8px 3px 8px;
+    align-items: center;
+    background-color: rgba(20, 16, 12, 0.78);
+    border-radius: 4px;
+    border-bottom-width: 3px;
+}
+
+.province-label--selected {
+    background-color: rgba(92, 70, 28, 0.95);
+}
+
+.province-label__name {
+    color: rgb(243, 233, 210);
+    font-size: 15px;
+    -unity-font-style: bold;
+}
+
+.province-label__settlement {
+    color: rgb(201, 185, 143);
+    font-size: 11px;
+}
+
+/* ---------- top bar ---------- */
+
+.top-bar {
+    flex-direction: row;
+    align-items: center;
+    height: 52px;
+    padding: 0 18px;
+    background-color: rgba(24, 19, 14, 0.94);
+    border-bottom-width: 2px;
+    border-bottom-color: rgb(138, 109, 59);
+}
+
+.faction-name {
+    color: rgb(243, 233, 210);
+    font-size: 20px;
+    -unity-font-style: bold;
+    margin-right: 36px;
+}
+
+.resource {
+    flex-direction: row;
+    align-items: center;
+    margin-right: 30px;
+}
+
+.resource__icon {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    margin-right: 6px;
+}
+
+.resource__icon--gold {
+    background-color: rgb(229, 185, 60);
+}
+
+.resource__icon--food {
+    background-color: rgb(127, 191, 77);
+}
+
+.resource__name {
+    color: rgb(201, 185, 143);
+    font-size: 14px;
+    margin-right: 6px;
+}
+
+.resource__value {
+    color: rgb(243, 233, 210);
+    font-size: 18px;
+    -unity-font-style: bold;
+}
+
+.resource__income {
+    color: rgb(159, 209, 122);
+    font-size: 14px;
+    margin-left: 6px;
+}
+
+.resource__income--negative {
+    color: rgb(224, 112, 90);
+}
+
+.turn-label {
+    color: rgb(232, 217, 176);
+    font-size: 18px;
+}
+
+/* ---------- toast ---------- */
+
+.toast-container {
+    position: absolute;
+    top: 66px;
+    left: 0;
+    right: 0;
+    align-items: center;
+}
+
+.toast {
+    padding: 8px 18px;
+    background-color: rgba(24, 19, 14, 0.94);
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: rgb(138, 109, 59);
+    color: rgb(243, 233, 210);
+    font-size: 16px;
+    opacity: 0;
+    transition-property: opacity;
+    transition-duration: 0.35s;
+}
+
+.toast--visible {
+    opacity: 1;
+}
+
+/* ---------- bottom row ---------- */
+
+.bottom-row {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 34px;
+    flex-direction: row;
+    align-items: flex-end;
+}
+
+.province-panel {
+    width: 380px;
+}
+
+.province-panel__header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.province-panel__title {
+    color: rgb(243, 233, 210);
+    font-size: 22px;
+    -unity-font-style: bold;
+}
+
+.province-panel__line {
+    color: rgb(222, 208, 172);
+    font-size: 14px;
+    margin-bottom: 2px;
+}
+
+.province-panel__line--wrap {
+    white-space: normal;
+}
+
+.province-panel__yields {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 6px;
+}
+
+.province-panel__yield {
+    color: rgb(243, 233, 210);
+    font-size: 15px;
+    -unity-font-style: bold;
+    margin-right: 18px;
+}
+
+.province-panel__section {
+    color: rgb(217, 164, 65);
+    font-size: 13px;
+    -unity-font-style: bold;
+    margin-top: 10px;
+    margin-bottom: 2px;
+}
+
+.province-panel__list {
+    flex-direction: column;
+}
+
+.selection-hint {
+    color: rgb(201, 185, 143);
+    font-size: 14px;
+    padding: 10px 14px;
+}
+
+.end-turn-button {
+    height: 56px;
+    padding: 0 28px;
+    margin: 0;
+    font-size: 20px;
+    -unity-font-style: bold;
+    color: rgb(28, 21, 14);
+    background-color: rgb(217, 164, 65);
+    border-width: 2px;
+    border-color: rgb(110, 82, 36);
+    border-radius: 6px;
+}
+
+.end-turn-button:hover {
+    background-color: rgb(232, 185, 85);
+}
+
+.end-turn-button:active {
+    background-color: rgb(185, 135, 47);
+}
+
+.help-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 8px;
+    -unity-text-align: middle-center;
+    color: rgba(243, 233, 210, 0.7);
+    font-size: 12px;
+}

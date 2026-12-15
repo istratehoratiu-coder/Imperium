@@ -2,7 +2,9 @@
     "name": "Imperium.Editor",
     "rootNamespace": "Imperium.EditorTools",
     "references": [
-        "Imperium"
+        "Imperium",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"
