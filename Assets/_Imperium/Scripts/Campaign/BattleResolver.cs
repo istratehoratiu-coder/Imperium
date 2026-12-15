@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Imperium.Battle;
 using UnityEngine;
 
 namespace Imperium.Campaign
@@ -29,9 +30,9 @@ namespace Imperium.Campaign
     }
 
     /// <summary>
-    /// Temporary automatic battle resolution, until the real auto-battle exists.
-    /// Strength = men x (attack + defense) x morale factor; a ±15% roll decides the winner,
-    /// losses depend on how close the fight was, and the loser retreats (or is destroyed if surrounded).
+    /// Campaign side of battles: strength estimates, quick resolution, and applying any outcome
+    /// (quick or fought in the Battle scene) back to the campaign.
+    /// Strength = men x (attack + defense) x morale factor; quick resolution rolls ±15% on each side.
     /// </summary>
     public static class BattleResolver
     {
@@ -60,35 +61,54 @@ namespace Imperium.Campaign
             };
         }
 
+        /// <summary>Quick resolution: computes the casualties from the two strengths and a random roll, then applies them.</summary>
         public static BattleResult Resolve(CampaignState state, BattleSetup s)
         {
             var rng = state.Random;
             float a = s.AttackerPower * Roll(rng);
             float d = s.DefenderPower * Roll(rng);
-
-            var r = new BattleResult
-            {
-                Setup = s,
-                AttackerWon = a > d,
-                AttackerMenBefore = s.Attacker.TotalMen,
-                DefenderMenBefore = s.Defenders.Sum(x => x.TotalMen),
-            };
+            bool attackerWon = a > d;
 
             // Close fights hurt both sides; lopsided ones mostly hurt the loser.
             float closeness = Mathf.Clamp01(Mathf.Min(a, d) / Mathf.Max(Mathf.Max(a, d), 1f));
             float winnerLoss = 0.10f + 0.30f * closeness;
             float loserLoss = 0.45f + 0.35f * (1f - closeness);
 
-            ApplyLosses(state, s.Attacker, r.AttackerWon ? winnerLoss : loserLoss, r.Events);
-            foreach (var def in s.Defenders)
-                ApplyLosses(state, def, r.AttackerWon ? loserLoss : winnerLoss, r.Events);
+            var outcome = new BattleOutcome { AttackerWon = attackerWon };
+            AddSurvivors(outcome, s.Attacker, attackerWon ? winnerLoss : loserLoss);
+            foreach (var def in s.Defenders) AddSurvivors(outcome, def, attackerWon ? loserLoss : winnerLoss);
+            return ApplyOutcome(state, s, outcome);
+        }
+
+        static void AddSurvivors(BattleOutcome outcome, ArmyState army, float lossFraction)
+        {
+            foreach (var u in army.Units)
+                outcome.Survivors[u] = u.Men - Mathf.RoundToInt(u.Men * lossFraction);
+        }
+
+        /// <summary>
+        /// Applies a battle outcome (from quick resolution or a fought battle) to the campaign:
+        /// casualties, broken units, the loser's retreat and the winner taking the province.
+        /// </summary>
+        public static BattleResult ApplyOutcome(CampaignState state, BattleSetup s, BattleOutcome outcome)
+        {
+            var r = new BattleResult
+            {
+                Setup = s,
+                AttackerWon = outcome.AttackerWon,
+                AttackerMenBefore = s.Attacker.TotalMen,
+                DefenderMenBefore = s.Defenders.Sum(x => x.TotalMen),
+            };
+
+            ApplySurvivors(state, s.Attacker, outcome, r.Events);
+            foreach (var def in s.Defenders) ApplySurvivors(state, def, outcome, r.Events);
 
             r.AttackerMenLost = r.AttackerMenBefore - (state.Armies.Contains(s.Attacker) ? s.Attacker.TotalMen : 0);
             r.DefenderMenLost = r.DefenderMenBefore - s.Defenders.Where(state.Armies.Contains).Sum(x => x.TotalMen);
             s.Attacker.MovementPoints = 0;
 
             string defenderName = s.DefenderFaction?.Name ?? "Apărătorii";
-            if (r.AttackerWon)
+            if (outcome.AttackerWon)
             {
                 r.Events.Insert(0, $"{s.Attacker.Owner.Name} a câștigat bătălia de la {s.Province.Name}.");
                 foreach (var def in s.Defenders.Where(state.Armies.Contains).ToList())
@@ -104,7 +124,13 @@ namespace Imperium.Campaign
             }
             else
             {
-                r.Events.Insert(0, $"{defenderName} a respins atacul de la {s.Province.Name}.");
+                r.Events.Insert(0, outcome.PlayerRetreated && s.Attacker.Owner == state.Player
+                    ? $"{s.Attacker.Owner.Name} s-a retras din bătălia de la {s.Province.Name}."
+                    : $"{defenderName} a respins atacul de la {s.Province.Name}.");
+                // A defender that broke off the fight still has to leave the province.
+                if (outcome.PlayerRetreated && s.DefenderFaction == state.Player)
+                    foreach (var def in s.Defenders.Where(state.Armies.Contains).ToList())
+                        Retreat(state, def, r.Events);
             }
 
             r.AttackerDestroyed = !state.Armies.Contains(s.Attacker);
@@ -113,10 +139,10 @@ namespace Imperium.Campaign
 
         static float Roll(System.Random rng) => 1f - RandomSpread + (float)rng.NextDouble() * RandomSpread * 2f;
 
-        static void ApplyLosses(CampaignState state, ArmyState army, float fraction, List<string> events)
+        static void ApplySurvivors(CampaignState state, ArmyState army, BattleOutcome outcome, List<string> events)
         {
             foreach (var u in army.Units)
-                u.Men -= Mathf.RoundToInt(u.Men * fraction);
+                u.Men = outcome.Survivors.TryGetValue(u, out int men) ? Mathf.Clamp(men, 0, u.MaxMen) : 0;
 
             // Units reduced below 10% of their size are broken and disband.
             army.Units.RemoveAll(u => u.Men < u.MaxMen * 0.1f);

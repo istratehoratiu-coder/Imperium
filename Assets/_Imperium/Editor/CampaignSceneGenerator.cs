@@ -25,7 +25,7 @@ namespace Imperium.EditorTools
         const string MaterialPath = "Assets/_Imperium/Materials/M_MapBase.mat";
         const string UiRoot = "Assets/_Imperium/UI";
         const string PanelSettingsPath = UiRoot + "/ImperiumPanelSettings.asset";
-        const string ScenePath = "Assets/_Imperium/Scenes/Campaign.unity";
+        internal const string ScenePath = "Assets/_Imperium/Scenes/Campaign.unity";
 
         [MenuItem("Imperium/Generate Campaign Scene")]
         public static void Generate()
@@ -215,13 +215,22 @@ namespace Imperium.EditorTools
             Set(input, "hud", hud);
             Set(input, "worldCamera", cam);
 
+            // Opens the Battle scene when the player chooses to fight.
+            var launcher = campaignGo.AddComponent<BattleLauncher>();
+            Set(launcher, "manager", manager);
+            Set(launcher, "hud", hud);
+            Set(launcher, "mapView", mapView);
+            Set(launcher, "input", input);
+            Set(launcher, "campaignCamera", camGo);
+            Set(launcher, "campaignLight", lightGo);
+
             DefaultDataGenerator.EnsureFolder("Assets/_Imperium/Scenes");
             EditorSceneManager.SaveScene(scene, ScenePath);
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            BattleSceneGenerator.SetBuildScenes();
             Debug.Log($"[Imperium] Campaign scene generated at {ScenePath} ({map.provinces.Count} provinces).");
         }
 
-        static void Set(Object target, string field, Object value)
+        internal static void Set(Object target, string field, Object value)
         {
             var so = new SerializedObject(target);
             var prop = so.FindProperty(field);

@@ -1,0 +1,61 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements" editor-extension-mode="False">
+    <Style src="CampaignHUD.uss" />
+    <Style src="BattleHUD.uss" />
+    <ui:VisualElement name="battle-root" class="hud-root" picking-mode="Ignore">
+
+        <!-- Unit tags over the battlefield -->
+        <ui:VisualElement name="labels-layer" class="labels-layer" picking-mode="Ignore" />
+
+        <!-- Top bar: strengths, time, speed, retreat -->
+        <ui:VisualElement class="top-bar battle-top">
+            <ui:VisualElement class="strength">
+                <ui:Label name="player-name" class="strength__name" text="" />
+                <ui:VisualElement class="bar"><ui:VisualElement name="player-bar" class="bar__fill" /></ui:VisualElement>
+                <ui:Label name="player-men" class="strength__men" text="" />
+            </ui:VisualElement>
+            <ui:VisualElement class="battle-center">
+                <ui:Label name="battle-title" class="battle-title" text="" />
+                <ui:VisualElement class="row">
+                    <ui:Label name="battle-time" class="battle-time" text="" />
+                    <ui:Button name="speed-1" class="button button--small speed-button" text="1x" />
+                    <ui:Button name="speed-2" class="button button--small speed-button" text="2x" />
+                    <ui:Button name="speed-4" class="button button--small speed-button" text="4x" />
+                    <ui:Button name="retreat" class="button button--small button--danger" text="Retragere" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="strength strength--right">
+                <ui:Label name="enemy-name" class="strength__name" text="" />
+                <ui:VisualElement class="bar"><ui:VisualElement name="enemy-bar" class="bar__fill" /></ui:VisualElement>
+                <ui:Label name="enemy-men" class="strength__men" text="" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement class="toast-container" picking-mode="Ignore">
+            <ui:Label name="battle-toast" class="toast" picking-mode="Ignore" text="" />
+        </ui:VisualElement>
+
+        <!-- Deployment instructions -->
+        <ui:VisualElement name="deploy-panel" class="panel deploy-panel">
+            <ui:Label class="panel__title" text="Desfășurare" />
+            <ui:Label class="line" text="Trage unitățile în zona verde. Selectează o unitate și alege-i ordinul inițial. Generalul (G) rămâne mereu sub controlul tău; în luptă poți da ordine doar unităților din cercul lui galben." />
+            <ui:Button name="start-battle" class="button start-button" text="Începe bătălia (Enter)" />
+        </ui:VisualElement>
+
+        <!-- Selected unit: status and orders -->
+        <ui:VisualElement name="order-panel" class="panel order-panel hidden">
+            <ui:Label name="order-title" class="panel__title" text="" />
+            <ui:Label name="order-status" class="line" text="" />
+            <ui:Label name="order-command" class="hint" text="" />
+            <ui:VisualElement name="order-buttons" class="order-buttons" />
+        </ui:VisualElement>
+
+        <!-- Your units -->
+        <ui:VisualElement name="unit-bar" class="unit-bar" picking-mode="Ignore" />
+
+        <ui:Label class="help-line" picking-mode="Ignore" text="Click: selectează · click pe inamic: atacă · click pe teren: mută   ·   G: general   ·   WASD: cameră · Q/E sau click dreapta + trage: rotește · rotiță: zoom · click mijloc: mută   ·   1/2/3: viteză" />
+
+        <ui:VisualElement name="result-overlay" class="modal-overlay hidden">
+            <ui:VisualElement name="result" class="panel modal" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

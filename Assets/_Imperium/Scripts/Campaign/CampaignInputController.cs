@@ -29,6 +29,7 @@ namespace Imperium.Campaign
                 // Only the dialog's own keys work while it is open.
                 if (kb.escapeKey.wasPressedThisFrame) hud.CancelModal();
                 if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) hud.ConfirmModal();
+                if (kb.qKey.wasPressedThisFrame) hud.QuickResolveModal();
                 return;
             }
 

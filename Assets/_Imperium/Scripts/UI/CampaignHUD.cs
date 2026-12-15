@@ -112,6 +112,10 @@ namespace Imperium.UI
             return panel.Pick(RuntimePanelUtils.ScreenToPanel(panel, flipped)) != null;
         }
 
+        /// <summary>Hides the whole campaign UI (while a battle is open) without rebuilding it.</summary>
+        public void SetVisible(bool visible) =>
+            root.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+
         public void OpenBuildPanel() => OpenActionPanel(ActionMode.Build);
         public void OpenRecruitPanel() => OpenActionPanel(ActionMode.Recruit);
 

@@ -15,6 +15,8 @@ namespace Imperium.Campaign
         [Tooltip("URP Lit material used as a template for every map object.")]
         [SerializeField] Material baseMaterial;
 
+        public Material BaseMaterial => baseMaterial;
+
         [Header("Layout")]
         [Tooltip("World units per map unit.")]
         [SerializeField] float spacing = 1.6f;
@@ -40,6 +42,14 @@ namespace Imperium.Campaign
         ProvinceState hovered;
 
         public Bounds MapBounds { get; private set; }
+
+        Transform mapRoot;
+
+        /// <summary>Hides or shows every map object (used while a battle is open).</summary>
+        public void SetVisible(bool visible)
+        {
+            if (mapRoot != null) mapRoot.gameObject.SetActive(visible);
+        }
 
         void Start()
         {
@@ -196,6 +206,8 @@ namespace Imperium.Campaign
         void Build()
         {
             var state = manager.State;
+            mapRoot = new GameObject("Map").transform;
+            mapRoot.SetParent(transform, false);
             var roadMat = SharedMaterial(roadColor);
             var settlementMat = SharedMaterial(settlementColor);
 
@@ -208,14 +220,14 @@ namespace Imperium.Campaign
             // Sea
             var sea = GameObject.CreatePrimitive(PrimitiveType.Plane);
             sea.name = "Sea";
-            sea.transform.SetParent(transform, false);
+            sea.transform.SetParent(mapRoot, false);
             sea.transform.localPosition = new Vector3(bounds.center.x, 0f, bounds.center.z);
             sea.transform.localScale = new Vector3(bounds.size.x / 10f + 4f, 1f, bounds.size.z / 10f + 4f);
             sea.GetComponent<Renderer>().sharedMaterial = SharedMaterial(seaColor);
 
             // Roads (one per two-way link)
             var roadsRoot = new GameObject("Roads").transform;
-            roadsRoot.SetParent(transform, false);
+            roadsRoot.SetParent(mapRoot, false);
             var done = new HashSet<(ProvinceState, ProvinceState)>();
             foreach (var a in state.Provinces)
             {
@@ -229,7 +241,7 @@ namespace Imperium.Campaign
 
             // Provinces
             var provincesRoot = new GameObject("Provinces").transform;
-            provincesRoot.SetParent(transform, false);
+            provincesRoot.SetParent(mapRoot, false);
             foreach (var p in state.Provinces)
                 views[p] = CreateProvince(provincesRoot, p, settlementMat);
         }

@@ -21,11 +21,21 @@ namespace Imperium.UI
             modal = root.Q("modal");
         }
 
-        /// <summary>Enter: attack in the prompt, close the result.</summary>
+        /// <summary>Enter: fight the battle on the field (prompt), or close the result.</summary>
         public void ConfirmModal()
         {
-            if (modalKind == ModalKind.BattlePrompt) manager.ResolvePendingBattle(); // result dialog follows
+            if (modalKind == ModalKind.BattlePrompt)
+            {
+                HideModal();
+                manager.FightPendingBattle(); // the result dialog follows when the battle ends
+            }
             else HideModal();
+        }
+
+        /// <summary>Q: resolve the battle instantly from the two strengths.</summary>
+        public void QuickResolveModal()
+        {
+            if (modalKind == ModalKind.BattlePrompt) manager.ResolvePendingBattle();
         }
 
         /// <summary>Esc: cancel the attack, or close the result.</summary>
@@ -72,11 +82,12 @@ namespace Imperium.UI
             modal.Add(sides);
 
             modal.Add(MakeLabel($"Șanse estimate: {DescribeOdds(s.AttackerChance)} ({s.AttackerChance:P0})", "odds"));
-            modal.Add(MakeLabel("Bătălia se rezolvă automat. Câștigătorul ia câmpul de luptă; învinsul se retrage sau, încercuit, e distrus.", "line", "line--muted"));
+            modal.Add(MakeLabel("Luptă pe câmpul de bătălie, sau rezolvă rapid din puterea armatelor. Câștigătorul ia câmpul; învinsul se retrage sau, încercuit, e distrus.", "line", "line--muted"));
 
             var buttons = new VisualElement();
             buttons.AddToClassList("modal__buttons");
-            buttons.Add(MakeButton("Atacă (Enter)", ConfirmModal, "button"));
+            buttons.Add(MakeButton("Luptă (Enter)", ConfirmModal, "button"));
+            buttons.Add(MakeButton("Rezolvă rapid (Q)", QuickResolveModal, "button", "button--secondary"));
             buttons.Add(MakeButton("Anulează (Esc)", CancelModal, "button", "button--secondary"));
             modal.Add(buttons);
         }

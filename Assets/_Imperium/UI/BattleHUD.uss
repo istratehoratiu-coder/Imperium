@@ -1,0 +1,204 @@
+/* Battle screen. Reuses the campaign styles (panel, button, toast, modal...) from CampaignHUD.uss. */
+
+.battle-top {
+    height: 64px;
+    justify-content: space-between;
+}
+
+.strength {
+    width: 360px;
+}
+
+.strength--right {
+    align-items: flex-end;
+}
+
+.strength__name {
+    color: rgb(243, 233, 210);
+    font-size: 16px;
+    -unity-font-style: bold;
+}
+
+.strength__men {
+    color: rgb(201, 185, 143);
+    font-size: 12px;
+}
+
+.bar {
+    width: 100%;
+    height: 8px;
+    margin: 3px 0;
+    background-color: rgb(50, 40, 30);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.bar__fill {
+    height: 100%;
+    width: 100%;
+    background-color: rgb(217, 164, 65);
+}
+
+.bar--thin {
+    height: 4px;
+    margin: 1px 0;
+}
+
+.bar__fill--morale {
+    background-color: rgb(120, 170, 230);
+}
+
+.battle-center {
+    align-items: center;
+}
+
+.battle-title {
+    color: rgb(243, 233, 210);
+    font-size: 18px;
+    -unity-font-style: bold;
+}
+
+.battle-time {
+    color: rgb(201, 185, 143);
+    font-size: 14px;
+    margin-right: 8px;
+}
+
+.speed-button {
+    width: 36px;
+    margin-left: 4px;
+}
+
+.speed-button--active {
+    background-color: rgb(243, 233, 210);
+}
+
+.button--danger {
+    color: rgb(243, 233, 210);
+    background-color: rgb(150, 50, 40);
+    margin-left: 14px;
+}
+
+.button--danger:hover {
+    background-color: rgb(180, 65, 50);
+}
+
+/* ---------- deployment ---------- */
+
+.deploy-panel {
+    position: absolute;
+    right: 16px;
+    top: 80px;
+    width: 340px;
+}
+
+.start-button {
+    height: 44px;
+    font-size: 17px;
+    margin-top: 12px;
+}
+
+/* ---------- orders ---------- */
+
+.order-panel {
+    position: absolute;
+    left: 16px;
+    bottom: 150px;
+    width: 360px;
+}
+
+.order-buttons {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.order-buttons > .button {
+    margin: 0 6px 6px 0;
+}
+
+.order-button--active {
+    background-color: rgb(243, 233, 210);
+    border-color: rgb(229, 185, 60);
+}
+
+/* ---------- unit cards ---------- */
+
+.unit-bar {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 30px;
+    height: 112px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: center;
+}
+
+.unit-card {
+    width: 118px;
+    margin: 0 3px;
+    padding: 6px 7px;
+    background-color: rgba(24, 19, 14, 0.94);
+    border-radius: 5px;
+    border-width: 1px;
+    border-top-width: 3px;
+    border-color: rgb(84, 68, 44);
+}
+
+.unit-card:hover {
+    background-color: rgb(58, 47, 33);
+}
+
+.unit-card--selected {
+    border-color: rgb(229, 185, 60);
+    background-color: rgb(78, 60, 30);
+}
+
+.unit-card--out {
+    opacity: 0.55;
+}
+
+.unit-card--lost {
+    opacity: 0.3;
+}
+
+.unit-card__name {
+    color: rgb(243, 233, 210);
+    font-size: 12px;
+    -unity-font-style: bold;
+    white-space: normal;
+}
+
+.unit-card__info {
+    color: rgb(201, 185, 143);
+    font-size: 11px;
+}
+
+/* ---------- unit tags ---------- */
+
+.unit-tag {
+    position: absolute;
+    translate: -50% -100%;
+    width: 84px;
+    padding: 2px 5px;
+    background-color: rgba(20, 16, 12, 0.75);
+    border-radius: 3px;
+    border-bottom-width: 3px;
+}
+
+.unit-tag--selected {
+    background-color: rgba(92, 70, 28, 0.95);
+}
+
+.unit-tag--out {
+    opacity: 0.6;
+}
+
+.unit-tag__name {
+    color: rgb(243, 233, 210);
+    font-size: 10px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+    overflow: hidden;
+}

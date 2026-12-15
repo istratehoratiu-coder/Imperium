@@ -104,13 +104,58 @@ namespace Imperium.Campaign
             return null;
         }
 
+        /// <summary>Quick resolution of the pending battle (no battlefield).</summary>
         public void ResolvePendingBattle()
         {
-            if (PendingBattle == null) return;
+            if (PendingBattle == null || BattleInProgress) return;
             var setup = PendingBattle;
             PendingBattle = null;
+            FinishBattle(BattleResolver.Resolve(State, setup));
+        }
 
-            var result = BattleResolver.Resolve(State, setup);
+        /// <summary>True while the Battle scene is open for the pending battle.</summary>
+        public bool BattleInProgress { get; private set; }
+
+        /// <summary>Raised to open the Battle scene; BattleLauncher handles it and later calls ApplyFieldBattleOutcome.</summary>
+        public event Action<BattleSetup> FieldBattleRequested;
+
+        void Start()
+        {
+            // The launcher wires itself up, so older Campaign scenes work without regenerating them.
+            if (FindAnyObjectByType<BattleLauncher>() == null) gameObject.AddComponent<BattleLauncher>();
+        }
+
+        public void FightPendingBattle()
+        {
+            if (PendingBattle == null || BattleInProgress) return;
+            if (FieldBattleRequested == null)
+            {
+                Debug.LogWarning("[Campaign] No BattleLauncher in the scene; resolving the battle automatically.");
+                ResolvePendingBattle();
+                return;
+            }
+            BattleInProgress = true;
+            FieldBattleRequested.Invoke(PendingBattle);
+        }
+
+        /// <summary>Applies the fought battle's result; a null outcome means the battle couldn't run, so it is quick-resolved.</summary>
+        public void ApplyFieldBattleOutcome(Imperium.Battle.BattleOutcome outcome)
+        {
+            if (PendingBattle == null) return;
+            if (outcome == null)
+            {
+                BattleInProgress = false;
+                ResolvePendingBattle();
+                return;
+            }
+            var setup = PendingBattle;
+            PendingBattle = null;
+            BattleInProgress = false;
+            FinishBattle(BattleResolver.ApplyOutcome(State, setup, outcome));
+        }
+
+        void FinishBattle(BattleResult result)
+        {
             if (SelectedArmy != null && !State.Armies.Contains(SelectedArmy)) SelectedArmy = null;
             if (SelectedArmy != null) Selected = SelectedArmy.Province;
 
@@ -119,7 +164,10 @@ namespace Imperium.Campaign
             StateChanged?.Invoke();
         }
 
-        public void CancelPendingBattle() => PendingBattle = null;
+        public void CancelPendingBattle()
+        {
+            if (!BattleInProgress) PendingBattle = null;
+        }
 
         public string MergeArmies(ArmyState into, ArmyState from)
         {
