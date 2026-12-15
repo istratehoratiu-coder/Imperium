@@ -28,3 +28,10 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
   - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
   - {fileID: 11400000, guid: 9c279ce5883466f49a821065d5c01403, type: 2}
+  generalNames:
+  - Aneroestes
+  - Concolitanus
+  - Britomartus
+  - Viridomarus
+  - Ducarius
+  - Cingetorix

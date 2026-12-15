@@ -23,6 +23,8 @@ namespace Imperium.Data
         [Header("Economy")]
         public int baseGold = 100;
         public int baseFood = 3;
+        [Tooltip("How many base buildings fit in the settlement. Capitals get +2. Upgrades don't use extra slots.")]
+        public int buildingSlots = 3;
         public List<BuildingDefinition> startingBuildings = new List<BuildingDefinition>();
 
         [Tooltip("Ids of provinces an army can move to from here. Links are treated as two-way.")]

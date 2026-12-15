@@ -19,6 +19,13 @@
     margin-right: 8px;
     border-width: 1px;
     border-color: rgba(0, 0, 0, 0.6);
+    flex-shrink: 0;
+}
+
+.swatch--small {
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
 }
 
 .swatch--large {
@@ -26,12 +33,137 @@
     height: 22px;
 }
 
+/* ---------- generic panel ---------- */
+
 .panel {
-    background-color: rgba(24, 19, 14, 0.92);
+    background-color: rgba(24, 19, 14, 0.94);
     border-radius: 6px;
     border-width: 1px;
     border-color: rgb(138, 109, 59);
     padding: 14px 16px;
+}
+
+.panel__header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 6px;
+    flex-shrink: 0;
+}
+
+.panel__title {
+    color: rgb(243, 233, 210);
+    font-size: 22px;
+    -unity-font-style: bold;
+    flex-grow: 1;
+}
+
+.panel__scroll {
+    flex-grow: 0;
+    flex-shrink: 1;
+}
+
+.section {
+    color: rgb(217, 164, 65);
+    font-size: 13px;
+    -unity-font-style: bold;
+    margin-top: 12px;
+    margin-bottom: 3px;
+}
+
+.line {
+    color: rgb(222, 208, 172);
+    font-size: 14px;
+    margin-bottom: 2px;
+    white-space: normal;
+}
+
+.line--muted {
+    color: rgb(160, 146, 112);
+}
+
+.line--small {
+    font-size: 12px;
+    margin-left: 16px;
+}
+
+.row {
+    flex-direction: row;
+    align-items: center;
+}
+
+.yields {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 6px;
+}
+
+.yield {
+    color: rgb(243, 233, 210);
+    font-size: 15px;
+    -unity-font-style: bold;
+    margin-right: 18px;
+}
+
+/* ---------- buttons ---------- */
+
+.button {
+    height: 32px;
+    margin: 0 8px 0 0;
+    padding: 0 14px;
+    font-size: 14px;
+    -unity-font-style: bold;
+    color: rgb(28, 21, 14);
+    background-color: rgb(217, 164, 65);
+    border-width: 1px;
+    border-color: rgb(110, 82, 36);
+    border-radius: 4px;
+}
+
+.button:hover {
+    background-color: rgb(232, 185, 85);
+}
+
+.button:active {
+    background-color: rgb(185, 135, 47);
+}
+
+.button--small {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 12px;
+    margin: 0 0 0 8px;
+}
+
+.button--secondary {
+    color: rgb(243, 233, 210);
+    background-color: rgb(70, 56, 38);
+}
+
+.button--secondary:hover {
+    background-color: rgb(92, 74, 50);
+}
+
+.button-row {
+    flex-direction: row;
+    margin-top: 12px;
+}
+
+.close-button {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+    -unity-font-style: bold;
+    color: rgb(243, 233, 210);
+    background-color: rgb(70, 56, 38);
+    border-width: 1px;
+    border-color: rgb(110, 82, 36);
+    border-radius: 4px;
+}
+
+.close-button:hover {
+    background-color: rgb(110, 82, 50);
 }
 
 /* ---------- province tags over the map ---------- */
@@ -69,6 +201,15 @@
     font-size: 11px;
 }
 
+.province-label__badge {
+    color: rgb(243, 233, 210);
+    font-size: 11px;
+    -unity-font-style: bold;
+    margin-top: 2px;
+    padding: 0 6px;
+    border-radius: 3px;
+}
+
 /* ---------- top bar ---------- */
 
 .top-bar {
@@ -99,6 +240,7 @@
     height: 14px;
     border-radius: 7px;
     margin-right: 6px;
+    flex-shrink: 0;
 }
 
 .resource__icon--gold {
@@ -131,6 +273,11 @@
     color: rgb(224, 112, 90);
 }
 
+.economy-detail {
+    color: rgb(160, 146, 112);
+    font-size: 12px;
+}
+
 .turn-label {
     color: rgb(232, 217, 176);
     font-size: 18px;
@@ -154,6 +301,7 @@
     border-color: rgb(138, 109, 59);
     color: rgb(243, 233, 210);
     font-size: 16px;
+    -unity-text-align: middle-center;
     opacity: 0;
     transition-property: opacity;
     transition-duration: 0.35s;
@@ -163,75 +311,113 @@
     opacity: 1;
 }
 
-/* ---------- bottom row ---------- */
+/* ---------- left column ---------- */
 
-.bottom-row {
+.side-column {
     position: absolute;
     left: 16px;
-    right: 16px;
+    top: 66px;
     bottom: 34px;
     flex-direction: row;
-    align-items: flex-end;
+    align-items: flex-start;
 }
 
 .province-panel {
-    width: 380px;
+    width: 400px;
+    max-height: 100%;
 }
 
-.province-panel__header {
+.action-panel {
+    width: 430px;
+    max-height: 100%;
+    margin-left: 10px;
+}
+
+.action-panel__title {
+    font-size: 19px;
+}
+
+.action-panel__subtitle {
+    color: rgb(201, 185, 143);
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+
+/* ---------- build / recruit cards ---------- */
+
+.card {
+    background-color: rgb(42, 34, 25);
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: rgb(84, 68, 44);
+    padding: 8px 10px;
+    margin-bottom: 8px;
+}
+
+.card--disabled {
+    opacity: 0.6;
+}
+
+.card__header {
     flex-direction: row;
     align-items: center;
-    margin-bottom: 6px;
 }
 
-.province-panel__title {
+.card__title {
     color: rgb(243, 233, 210);
-    font-size: 22px;
+    font-size: 16px;
+    -unity-font-style: bold;
+    flex-grow: 1;
+}
+
+.card__cost {
+    color: rgb(229, 185, 60);
+    font-size: 14px;
     -unity-font-style: bold;
 }
 
-.province-panel__line {
-    color: rgb(222, 208, 172);
-    font-size: 14px;
-    margin-bottom: 2px;
-}
-
-.province-panel__line--wrap {
+.card__desc {
+    color: rgb(201, 185, 143);
+    font-size: 12px;
     white-space: normal;
+    margin-top: 2px;
 }
 
-.province-panel__yields {
+.card__stats {
+    color: rgb(222, 208, 172);
+    font-size: 12px;
+    white-space: normal;
+    margin-top: 4px;
+}
+
+.card__footer {
     flex-direction: row;
     align-items: center;
+    justify-content: flex-end;
     margin-top: 6px;
 }
 
-.province-panel__yield {
-    color: rgb(243, 233, 210);
-    font-size: 15px;
-    -unity-font-style: bold;
-    margin-right: 18px;
+.card__reason {
+    color: rgb(224, 112, 90);
+    font-size: 12px;
+    -unity-font-style: italic;
 }
 
-.province-panel__section {
-    color: rgb(217, 164, 65);
-    font-size: 13px;
-    -unity-font-style: bold;
-    margin-top: 10px;
-    margin-bottom: 2px;
-}
-
-.province-panel__list {
-    flex-direction: column;
-}
+/* ---------- bottom ---------- */
 
 .selection-hint {
+    position: absolute;
+    left: 16px;
+    bottom: 34px;
     color: rgb(201, 185, 143);
     font-size: 14px;
     padding: 10px 14px;
 }
 
 .end-turn-button {
+    position: absolute;
+    right: 16px;
+    bottom: 34px;
     height: 56px;
     padding: 0 28px;
     margin: 0;

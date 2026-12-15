@@ -49,6 +49,41 @@ namespace Imperium.Campaign
             StateChanged?.Invoke();
         }
 
+        // ------------------------------------------------------------------ player commands
+        // Each returns null on success, or the reason it was refused.
+
+        public string TryBuild(ProvinceState p, BuildingDefinition b)
+        {
+            if (!IsPlayerProvince(p)) return "Nu e provincia ta";
+            var reason = State.CanBuild(p, b);
+            if (reason == null && State.StartConstruction(p, b)) StateChanged?.Invoke();
+            return reason;
+        }
+
+        public void CancelConstruction(ProvinceState p)
+        {
+            if (!IsPlayerProvince(p)) return;
+            State.CancelConstruction(p);
+            StateChanged?.Invoke();
+        }
+
+        public string TryRecruit(ProvinceState p, UnitDefinition u)
+        {
+            if (!IsPlayerProvince(p)) return "Nu e provincia ta";
+            var reason = State.CanRecruit(p, u);
+            if (reason == null && State.QueueRecruit(p, u)) StateChanged?.Invoke();
+            return reason;
+        }
+
+        public void CancelRecruit(ProvinceState p, int index)
+        {
+            if (!IsPlayerProvince(p)) return;
+            State.CancelRecruit(p, index);
+            StateChanged?.Invoke();
+        }
+
+        public bool IsPlayerProvince(ProvinceState p) => p != null && p.Owner != null && p.Owner == State.Player;
+
         public string FormatYear(int turn)
         {
             int yearBC = map.startYearBC - (turn - 1);

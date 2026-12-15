@@ -30,7 +30,12 @@ namespace Imperium.Campaign
             if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
             if (move != Vector2.zero) cameraController.Pan(move.normalized, Time.unscaledDeltaTime);
 
-            if (kb.escapeKey.wasPressedThisFrame) manager.Select(null);
+            // Esc closes the build/recruit panel first, then clears the selection.
+            if (kb.escapeKey.wasPressedThisFrame && (hud == null || !hud.TryCloseActionPanel()))
+                manager.Select(null);
+
+            if (hud != null && kb.bKey.wasPressedThisFrame) hud.OpenBuildPanel();
+            if (hud != null && kb.rKey.wasPressedThisFrame) hud.OpenRecruitPanel();
 
             if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) manager.EndTurn();
 

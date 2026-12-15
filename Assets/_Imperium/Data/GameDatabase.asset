@@ -39,4 +39,4 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 8851269bf0d706240b4f8fe890cf7f7d, type: 2}
   - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
   - {fileID: 11400000, guid: f98cb385992565041b60fb518fc6760b, type: 2}
-  foodUpkeepPerUnit: 1
+  foodUpkeepPerUnit: 2

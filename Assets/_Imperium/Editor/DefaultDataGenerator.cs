@@ -53,19 +53,23 @@ namespace Imperium.EditorTools
             // ---------- Factions ----------
             var rome = Faction("Rome", "Roma", "Republica disciplinată a legiunilor.", new Color(0.75f, 0.12f, 0.12f), 2000,
                 new[] { velites, hastati, principes, triarii, equites },
-                new[] { hastati, hastati, velites, principes });
+                new[] { hastati, hastati, velites, principes },
+                new[] { "Appius Claudius Caudex", "Manius Valerius Maximus", "Gaius Duilius", "Lucius Cornelius Scipio", "Marcus Atilius Regulus", "Aulus Atilius Calatinus" });
             var carthage = Faction("Carthage", "Cartagina", "Imperiu comercial bogat, armate de mercenari.", new Color(0.55f, 0.25f, 0.65f), 2500,
                 new[] { slingers, iberians, libyans, sacred, numidians },
-                new[] { iberians, libyans, slingers, numidians });
+                new[] { iberians, libyans, slingers, numidians },
+                new[] { "Hanno cel Mare", "Hamilcar Barca", "Hasdrubal", "Bomilcar", "Himilco", "Carthalo" });
             var gauls = Faction("Gauls", "Galii", "Triburi numeroase și feroce.", new Color(0.2f, 0.55f, 0.25f), 1500,
                 new[] { gSkirm, warband, gSpears, chosen, gNobles },
-                new[] { warband, warband, warband, gSkirm });
+                new[] { warband, warband, warband, gSkirm },
+                new[] { "Aneroestes", "Concolitanus", "Britomartus", "Viridomarus", "Ducarius", "Cingetorix" });
 
             // ---------- Database ----------
             var db = LoadOrCreate<GameDatabase>(Root + "/GameDatabase.asset");
             db.factions = new List<FactionDefinition> { rome, carthage, gauls };
             db.units = new List<UnitDefinition> { velites, hastati, principes, triarii, equites, slingers, iberians, libyans, sacred, numidians, gSkirm, warband, gSpears, chosen, gNobles };
             db.buildings = new List<BuildingDefinition> { farm, granary, market, forum, barracks, stables };
+            db.foodUpkeepPerUnit = 2;
             EditorUtility.SetDirty(db);
 
             AssetDatabase.SaveAssets();
@@ -115,7 +119,7 @@ namespace Imperium.EditorTools
         }
 
         static FactionDefinition Faction(string file, string name, string desc, Color color, int gold,
-            UnitDefinition[] roster, UnitDefinition[] startArmy)
+            UnitDefinition[] roster, UnitDefinition[] startArmy, string[] generals)
         {
             var f = LoadOrCreate<FactionDefinition>($"{FactionsDir}/{file}.asset");
             f.displayName = name;
@@ -124,6 +128,7 @@ namespace Imperium.EditorTools
             f.startingGold = gold;
             f.roster = new List<UnitDefinition>(roster);
             f.startingArmy = new List<UnitDefinition>(startArmy);
+            f.generalNames = new List<string>(generals);
             EditorUtility.SetDirty(f);
             return f;
         }

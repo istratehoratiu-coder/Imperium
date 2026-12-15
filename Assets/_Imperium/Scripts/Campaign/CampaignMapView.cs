@@ -29,6 +29,9 @@ namespace Imperium.Campaign
 
         readonly Dictionary<ProvinceState, ProvinceView> views = new Dictionary<ProvinceState, ProvinceView>();
         readonly List<Material> sharedMaterials = new List<Material>();
+        readonly Dictionary<FactionState, Material> factionMaterials = new Dictionary<FactionState, Material>();
+        readonly List<GameObject> armyFigures = new List<GameObject>();
+        Material poleMaterial;
         ProvinceState hovered;
 
         public Bounds MapBounds { get; private set; }
@@ -36,9 +39,9 @@ namespace Imperium.Campaign
         void Start()
         {
             Build();
-            manager.StateChanged += RefreshAll;
+            manager.StateChanged += OnStateChanged;
             manager.SelectionChanged += OnSelectionChanged;
-            RefreshAll();
+            OnStateChanged();
 
             if (cameraController != null)
             {
@@ -52,7 +55,7 @@ namespace Imperium.Campaign
         {
             if (manager != null)
             {
-                manager.StateChanged -= RefreshAll;
+                manager.StateChanged -= OnStateChanged;
                 manager.SelectionChanged -= OnSelectionChanged;
             }
             foreach (var m in sharedMaterials) Destroy(m);
@@ -71,6 +74,79 @@ namespace Imperium.Campaign
         }
 
         void OnSelectionChanged(ProvinceState _) => RefreshAll();
+
+        void OnStateChanged()
+        {
+            RebuildArmies();
+            RefreshAll();
+        }
+
+        // ------------------------------------------------------------------ armies
+
+        /// <summary>
+        /// Simple approach for now: throw away all army figures and recreate them.
+        /// Figures are children of their province, so clicking one selects the province and they lift with it.
+        /// </summary>
+        void RebuildArmies()
+        {
+            foreach (var go in armyFigures) Destroy(go);
+            armyFigures.Clear();
+
+            foreach (var province in manager.State.Provinces)
+            {
+                var view = GetView(province);
+                if (view == null) continue;
+                int index = 0;
+                foreach (var army in manager.State.ArmiesIn(province))
+                    armyFigures.Add(CreateArmyFigure(view.transform, army, index++));
+            }
+        }
+
+        GameObject CreateArmyFigure(Transform province, ArmyState army, int index)
+        {
+            var root = new GameObject($"Army_{army.Id}");
+            root.transform.SetParent(province, false);
+
+            // Spread several armies around the front-right edge of the disc.
+            float angle = (-50f + index * 32f) * Mathf.Deg2Rad;
+            float radius = provinceRadius * 0.68f;
+            root.transform.localPosition = new Vector3(Mathf.Sin(angle) * radius, 0.2f, -Mathf.Cos(angle) * radius);
+
+            var colorMat = FactionMaterial(army.Owner);
+
+            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "General";
+            body.transform.SetParent(root.transform, false);
+            body.transform.localPosition = new Vector3(0f, 0.35f, 0f);
+            body.transform.localScale = new Vector3(0.3f, 0.35f, 0.3f);
+            body.GetComponent<Renderer>().sharedMaterial = colorMat;
+
+            var pole = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pole.name = "Pole";
+            pole.transform.SetParent(root.transform, false);
+            pole.transform.localPosition = new Vector3(0.22f, 0.55f, 0f);
+            pole.transform.localScale = new Vector3(0.04f, 1.1f, 0.04f);
+            pole.GetComponent<Renderer>().sharedMaterial = poleMaterial ??= SharedMaterial(new Color(0.35f, 0.25f, 0.15f));
+            Destroy(pole.GetComponent<Collider>());
+
+            var flag = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            flag.name = "Banner";
+            flag.transform.SetParent(root.transform, false);
+            flag.transform.localPosition = new Vector3(0.4f, 0.95f, 0f);
+            flag.transform.localScale = new Vector3(0.34f, 0.24f, 0.03f);
+            flag.GetComponent<Renderer>().sharedMaterial = colorMat;
+            Destroy(flag.GetComponent<Collider>());
+
+            return root;
+        }
+
+        Material FactionMaterial(FactionState faction)
+        {
+            if (faction == null) return SharedMaterial(Color.gray);
+            if (!factionMaterials.TryGetValue(faction, out var m))
+                factionMaterials[faction] = m = SharedMaterial(faction.Color);
+            return m;
+        }
 
         void RefreshAll()
         {

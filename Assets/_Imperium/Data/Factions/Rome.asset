@@ -28,3 +28,10 @@ MonoBehaviour:
   - {fileID: 11400000, guid: b8b738ce860302a4f90f6a5a86f5b1ae, type: 2}
   - {fileID: 11400000, guid: 2a5d346b21922864387d645ba5c76cb6, type: 2}
   - {fileID: 11400000, guid: eebcbe2b6311433428d68b98bab3c8a0, type: 2}
+  generalNames:
+  - Appius Claudius Caudex
+  - Manius Valerius Maximus
+  - Gaius Duilius
+  - Lucius Cornelius Scipio
+  - Marcus Atilius Regulus
+  - Aulus Atilius Calatinus

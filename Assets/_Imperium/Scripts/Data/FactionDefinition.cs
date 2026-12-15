@@ -20,5 +20,7 @@ namespace Imperium.Data
         public List<UnitDefinition> roster = new List<UnitDefinition>();
         [Tooltip("Units given to the faction's first army at the start of the campaign.")]
         public List<UnitDefinition> startingArmy = new List<UnitDefinition>();
+        [Tooltip("Names given, in order, to the generals of new armies.")]
+        public List<string> generalNames = new List<string>();
     }
 }

@@ -13,7 +13,7 @@ namespace Imperium.Data
         [Header("Construction")]
         public int cost = 500;
         [Min(1)] public int buildTurns = 2;
-        [Tooltip("Must already exist in the province before this can be built (upgrade chain). Null = none.")]
+        [Tooltip("Upgrade chain: this building can only be built where 'requires' exists, and replaces it when finished. Null = base building.")]
         public BuildingDefinition requires;
 
         [Header("Effects per turn")]

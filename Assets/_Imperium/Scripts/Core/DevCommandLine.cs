@@ -30,7 +30,7 @@ namespace Imperium.Core
         {
             yield return new WaitForSeconds(1.5f);
 
-            var manager = UnityEngine.Object.FindFirstObjectByType<CampaignManager>();
+            var manager = UnityEngine.Object.FindAnyObjectByType<CampaignManager>();
             if (manager != null)
             {
                 if (int.TryParse(endTurns, out int n))
