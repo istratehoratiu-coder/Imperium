@@ -15,13 +15,22 @@ namespace Imperium.Campaign
 
         void Update()
         {
-            HandleKeyboard(Keyboard.current);
-            HandleMouse(Mouse.current);
+            bool modal = hud != null && hud.IsModalOpen;
+            HandleKeyboard(Keyboard.current, modal);
+            HandleMouse(Mouse.current, modal);
         }
 
-        void HandleKeyboard(Keyboard kb)
+        void HandleKeyboard(Keyboard kb, bool modal)
         {
             if (kb == null) return;
+
+            if (modal)
+            {
+                // Only the dialog's own keys work while it is open.
+                if (kb.escapeKey.wasPressedThisFrame) hud.CancelModal();
+                if (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame) hud.ConfirmModal();
+                return;
+            }
 
             var move = Vector2.zero;
             if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
@@ -30,9 +39,12 @@ namespace Imperium.Campaign
             if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
             if (move != Vector2.zero) cameraController.Pan(move.normalized, Time.unscaledDeltaTime);
 
-            // Esc closes the build/recruit panel first, then clears the selection.
+            // Esc steps back one level: open panel -> selected army -> selected province.
             if (kb.escapeKey.wasPressedThisFrame && (hud == null || !hud.TryCloseActionPanel()))
-                manager.Select(null);
+            {
+                if (manager.SelectedArmy != null) manager.SelectArmy(null);
+                else manager.Select(null);
+            }
 
             if (hud != null && kb.bKey.wasPressedThisFrame) hud.OpenBuildPanel();
             if (hud != null && kb.rKey.wasPressedThisFrame) hud.OpenRecruitPanel();
@@ -46,14 +58,14 @@ namespace Imperium.Campaign
             }
         }
 
-        void HandleMouse(Mouse mouse)
+        void HandleMouse(Mouse mouse, bool modal)
         {
             if (mouse == null) return;
 
             Vector2 screenPos = mouse.position.ReadValue();
-            bool overUI = hud != null && hud.IsPointerOverUI(screenPos);
+            bool overUI = modal || (hud != null && hud.IsPointerOverUI(screenPos));
 
-            if (mouse.rightButton.isPressed || mouse.middleButton.isPressed)
+            if (!modal && (mouse.rightButton.isPressed || mouse.middleButton.isPressed))
                 cameraController.DragPan(mouse.delta.ReadValue());
 
             if (!overUI)
@@ -62,19 +74,41 @@ namespace Imperium.Campaign
                 if (scroll != 0f) cameraController.Zoom(Mathf.Sign(scroll));
             }
 
-            ProvinceState pointed = overUI ? null : RaycastProvince(screenPos);
-            mapView.SetHovered(pointed);
+            ArmyView army = null;
+            ProvinceView province = null;
+            if (!overUI) Raycast(screenPos, out army, out province);
+            mapView.SetHovered(province != null ? province.Province : null);
 
             if (!overUI && mouse.leftButton.wasPressedThisFrame)
-                manager.Select(pointed); // clicking the sea deselects
+                HandleClick(army != null ? army.Army : null, province != null ? province.Province : null);
         }
 
-        ProvinceState RaycastProvince(Vector2 screenPos)
+        /// <summary>
+        /// With one of your armies selected, clicking a neighbouring province (or an enemy army in it) moves / attacks.
+        /// Otherwise a click on an army selects it, and a click on a province selects the province.
+        /// </summary>
+        void HandleClick(ArmyState clickedArmy, ProvinceState clickedProvince)
         {
+            bool clickedOwnArmy = clickedArmy != null && manager.IsPlayerArmy(clickedArmy);
+            if (manager.IsPlayerArmy(manager.SelectedArmy) && clickedProvince != null && !clickedOwnArmy
+                && manager.CanMoveSelectedTo(clickedProvince) == null)
+            {
+                manager.MoveSelectedArmy(clickedProvince);
+                return;
+            }
+
+            if (clickedArmy != null) manager.SelectArmy(clickedArmy);
+            else manager.Select(clickedProvince); // clicking the sea deselects
+        }
+
+        void Raycast(Vector2 screenPos, out ArmyView army, out ProvinceView province)
+        {
+            army = null;
+            province = null;
             var ray = worldCamera.ScreenPointToRay(screenPos);
-            if (!Physics.Raycast(ray, out var hit, 500f)) return null;
-            var view = hit.collider.GetComponentInParent<ProvinceView>();
-            return view != null ? view.Province : null;
+            if (!Physics.Raycast(ray, out var hit, 500f)) return;
+            army = hit.collider.GetComponentInParent<ArmyView>();
+            province = hit.collider.GetComponentInParent<ProvinceView>();
         }
     }
 }

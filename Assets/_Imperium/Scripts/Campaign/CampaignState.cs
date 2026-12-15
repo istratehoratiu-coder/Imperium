@@ -55,8 +55,11 @@ namespace Imperium.Campaign
     public class ArmyState
     {
         public const int MaxUnits = 12;
+        /// <summary>Provinces an army can move per turn. Conquering or attacking ends its movement.</summary>
+        public const int MaxMovement = 2;
 
         public int Id { get; }
+        public int MovementPoints { get; set; } = MaxMovement;
         public FactionState Owner { get; }
         public ProvinceState Province { get; set; }
         public string GeneralName { get; }
@@ -193,11 +196,111 @@ namespace Imperium.Campaign
         public IEnumerable<ArmyState> ArmiesOf(FactionState faction) => Armies.Where(a => a.Owner == faction);
         public IEnumerable<ArmyState> ArmiesIn(ProvinceState province) => Armies.Where(a => a.Province == province);
 
-        ArmyState CreateArmy(FactionState owner, ProvinceState province)
+        internal System.Random Random { get; } = new System.Random();
+
+        internal ArmyState CreateArmy(FactionState owner, ProvinceState province)
         {
             var army = new ArmyState(nextArmyId++, owner, province, owner.NextGeneralName());
             Armies.Add(army);
             return army;
+        }
+
+        internal void RemoveArmy(ArmyState army) => Armies.Remove(army);
+
+        public IEnumerable<ArmyState> EnemyArmiesIn(ProvinceState p, FactionState owner) => ArmiesIn(p).Where(a => a.Owner != owner);
+        public bool HasEnemyArmy(ProvinceState p, FactionState owner) => EnemyArmiesIn(p, owner).Any();
+
+        /// <summary>A faction with no provinces and no armies is out of the game.</summary>
+        public bool IsEliminated(FactionState f) => !ProvincesOf(f).Any() && !ArmiesOf(f).Any();
+
+        // ------------------------------------------------------------------ movement
+
+        public string CanMove(ArmyState army, ProvinceState target)
+        {
+            if (army == null || target == null) return "Nimic de mutat";
+            if (army.MovementPoints <= 0) return "Armata nu mai are puncte de mișcare tura asta";
+            if (!army.Province.IsNeighborOf(target)) return "Provincia nu e vecină";
+            return null;
+        }
+
+        /// <summary>Moving there means fighting the enemy armies that stand in it.</summary>
+        public bool IsAttack(ArmyState army, ProvinceState target) => HasEnemyArmy(target, army.Owner);
+
+        public class MoveResult
+        {
+            public bool Moved;
+            public bool Conquered;
+            public readonly List<string> Events = new List<string>();
+        }
+
+        /// <summary>Peaceful move (no enemy army in the target). Entering a province you don't own conquers it and ends movement.</summary>
+        public MoveResult Move(ArmyState army, ProvinceState target)
+        {
+            var result = new MoveResult();
+            if (CanMove(army, target) != null || IsAttack(army, target)) return result;
+
+            army.Province = target;
+            army.MovementPoints--;
+            result.Moved = true;
+
+            if (target.Owner != army.Owner)
+            {
+                Conquer(target, army.Owner, result.Events);
+                army.MovementPoints = 0;
+                result.Conquered = true;
+            }
+            return result;
+        }
+
+        /// <summary>Hands the province to a new owner. Construction and recruitment in progress are lost.</summary>
+        internal void Conquer(ProvinceState p, FactionState newOwner, List<string> events)
+        {
+            var previous = p.Owner;
+            p.Owner = newOwner;
+            p.UnderConstruction = null;
+            p.ConstructionTurnsLeft = 0;
+            p.RecruitQueue.Clear();
+
+            events.Add(previous != null
+                ? $"{newOwner.Name} a cucerit {p.Name} de la {previous.Name}."
+                : $"{newOwner.Name} a cucerit {p.Name}.");
+            if (previous != null && IsEliminated(previous))
+                events.Add($"{previous.Name} a fost eliminată din joc!");
+        }
+
+        // ------------------------------------------------------------------ merge / split
+
+        /// <summary>Moves units from 'from' into 'into' until it is full. Null on success, otherwise the reason.</summary>
+        public string Merge(ArmyState into, ArmyState from)
+        {
+            if (into == null || from == null || into == from) return "Alege două armate diferite";
+            if (into.Owner != from.Owner || into.Province != from.Province) return "Armatele trebuie să fie în aceeași provincie";
+            if (into.IsFull) return "Armata e plină";
+
+            while (from.Units.Count > 0 && !into.IsFull)
+            {
+                into.Units.Add(from.Units[0]);
+                from.Units.RemoveAt(0);
+            }
+            into.MovementPoints = Mathf.Min(into.MovementPoints, from.MovementPoints);
+            if (from.Units.Count == 0) RemoveArmy(from);
+            return null;
+        }
+
+        /// <summary>Moves the given units into a new army (new general) in the same province. Null if nothing valid to split.</summary>
+        public ArmyState Split(ArmyState army, ICollection<UnitState> units)
+        {
+            var moving = army.Units.Where(units.Contains).ToList();
+            if (moving.Count == 0 || moving.Count == army.Units.Count) return null;
+
+            var created = CreateArmy(army.Owner, army.Province);
+            created.MovementPoints = army.MovementPoints;
+            foreach (var u in moving)
+            {
+                army.Units.Remove(u);
+                created.Units.Add(u);
+            }
+            return created;
         }
 
         // ------------------------------------------------------------------ economy
@@ -326,6 +429,8 @@ namespace Imperium.Campaign
                     p.RecruitQueue.Clear();
                 }
             }
+
+            foreach (var army in Armies) army.MovementPoints = ArmyState.MaxMovement;
 
             Turn++;
             report.NewTurn = Turn;

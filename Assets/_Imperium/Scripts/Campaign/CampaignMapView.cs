@@ -26,12 +26,17 @@ namespace Imperium.Campaign
         [SerializeField] Color seaColor = new Color(0.16f, 0.32f, 0.45f);
         [SerializeField] Color roadColor = new Color(0.78f, 0.68f, 0.48f);
         [SerializeField] Color settlementColor = new Color(0.88f, 0.85f, 0.78f);
+        [SerializeField] Color moveColor = new Color(0.35f, 0.85f, 0.35f);
+        [SerializeField] Color conquerColor = new Color(1f, 0.6f, 0.15f);
+        [SerializeField] Color attackColor = new Color(0.95f, 0.15f, 0.1f);
+        [SerializeField] Color selectionRingColor = new Color(1f, 0.85f, 0.3f);
 
         readonly Dictionary<ProvinceState, ProvinceView> views = new Dictionary<ProvinceState, ProvinceView>();
         readonly List<Material> sharedMaterials = new List<Material>();
         readonly Dictionary<FactionState, Material> factionMaterials = new Dictionary<FactionState, Material>();
-        readonly List<GameObject> armyFigures = new List<GameObject>();
+        readonly List<ArmyView> armyViews = new List<ArmyView>();
         Material poleMaterial;
+        Material ringMaterial;
         ProvinceState hovered;
 
         public Bounds MapBounds { get; private set; }
@@ -89,8 +94,8 @@ namespace Imperium.Campaign
         /// </summary>
         void RebuildArmies()
         {
-            foreach (var go in armyFigures) Destroy(go);
-            armyFigures.Clear();
+            foreach (var v in armyViews) Destroy(v.gameObject);
+            armyViews.Clear();
 
             foreach (var province in manager.State.Provinces)
             {
@@ -98,11 +103,11 @@ namespace Imperium.Campaign
                 if (view == null) continue;
                 int index = 0;
                 foreach (var army in manager.State.ArmiesIn(province))
-                    armyFigures.Add(CreateArmyFigure(view.transform, army, index++));
+                    armyViews.Add(CreateArmyFigure(view.transform, army, index++));
             }
         }
 
-        GameObject CreateArmyFigure(Transform province, ArmyState army, int index)
+        ArmyView CreateArmyFigure(Transform province, ArmyState army, int index)
         {
             var root = new GameObject($"Army_{army.Id}");
             root.transform.SetParent(province, false);
@@ -137,7 +142,17 @@ namespace Imperium.Campaign
             flag.GetComponent<Renderer>().sharedMaterial = colorMat;
             Destroy(flag.GetComponent<Collider>());
 
-            return root;
+            var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            ring.name = "SelectionRing";
+            ring.transform.SetParent(root.transform, false);
+            ring.transform.localPosition = new Vector3(0f, 0.01f, 0f);
+            ring.transform.localScale = new Vector3(0.75f, 0.01f, 0.75f);
+            ring.GetComponent<Renderer>().sharedMaterial = ringMaterial ??= SharedMaterial(selectionRingColor);
+            Destroy(ring.GetComponent<Collider>());
+
+            var view = root.AddComponent<ArmyView>();
+            view.Init(army, ring);
+            return view;
         }
 
         Material FactionMaterial(FactionState faction)
@@ -151,14 +166,29 @@ namespace Imperium.Campaign
         void RefreshAll()
         {
             var selected = manager.Selected;
+            var army = manager.SelectedArmy;
+            bool armyCanMove = manager.IsPlayerArmy(army) && army.MovementPoints > 0;
+
             foreach (var pair in views)
             {
                 var p = pair.Key;
+                Color? moveTint = null;
+                if (armyCanMove && army.Province.IsNeighborOf(p))
+                {
+                    moveTint = manager.State.HasEnemyArmy(p, army.Owner) ? attackColor
+                             : p.Owner != army.Owner ? conquerColor
+                             : moveColor;
+                }
+
                 pair.Value.SetVisualState(
                     hovered: p == hovered,
-                    selected: p == selected,
-                    neighborOfSelected: selected != null && selected.IsNeighborOf(p));
+                    selected: p == selected && army == null,
+                    neighborOfSelected: army == null && selected != null && selected.IsNeighborOf(p),
+                    moveTint: moveTint);
             }
+
+            foreach (var view in armyViews)
+                view.SetSelected(view.Army == army);
         }
 
         // ------------------------------------------------------------------ building

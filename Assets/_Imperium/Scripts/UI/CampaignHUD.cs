@@ -12,7 +12,7 @@ namespace Imperium.UI
     /// end-turn button and labels over the map. Static layout lives in CampaignHUD.uxml; lists are built here.
     /// </summary>
     [RequireComponent(typeof(UIDocument))]
-    public class CampaignHUD : MonoBehaviour
+    public partial class CampaignHUD : MonoBehaviour
     {
         enum ActionMode { None, Build, Recruit }
 
@@ -72,6 +72,8 @@ namespace Imperium.UI
             close.clicked += CloseActionPanel;
 
             labelsLayer = root.Q("labels-layer");
+            SetupArmyPanel();
+            SetupModal();
 
             var endTurn = root.Q<Button>("end-turn");
             endTurn.focusable = false; // so Enter never triggers it twice together with the keyboard shortcut
@@ -80,6 +82,9 @@ namespace Imperium.UI
             manager.StateChanged += Refresh;
             manager.SelectionChanged += OnSelectionChanged;
             manager.TurnEnded += ShowTurnToast;
+            manager.BattlePending += ShowBattlePrompt;
+            manager.BattleResolved += ShowBattleResult;
+            manager.EventsHappened += ShowEvents;
 
             CreateMapLabels();
             Refresh();
@@ -91,6 +96,9 @@ namespace Imperium.UI
             manager.StateChanged -= Refresh;
             manager.SelectionChanged -= OnSelectionChanged;
             manager.TurnEnded -= ShowTurnToast;
+            manager.BattlePending -= ShowBattlePrompt;
+            manager.BattleResolved -= ShowBattleResult;
+            manager.EventsHappened -= ShowEvents;
         }
 
         // ------------------------------------------------------------------ public API (used by input)
@@ -174,7 +182,7 @@ namespace Imperium.UI
 
         void OnSelectionChanged(ProvinceState province)
         {
-            if (!manager.IsPlayerProvince(province)) actionMode = ActionMode.None;
+            if (!manager.IsPlayerProvince(province) || manager.SelectedArmy != null) actionMode = ActionMode.None;
             Refresh();
         }
 
@@ -184,6 +192,7 @@ namespace Imperium.UI
             RefreshMapLabels();
             RefreshProvincePanel(manager.Selected);
             RefreshActionPanel(manager.Selected);
+            RefreshArmyPanel();
         }
 
         void RefreshTopBar()
@@ -283,15 +292,21 @@ namespace Imperium.UI
                 c.Add(MakeLabel("Armate", "section"));
                 foreach (var army in armies)
                 {
+                    // Clickable row: selects the army (same as clicking its figure on the map).
                     var row = MakeRow();
+                    row.AddToClassList("army-row");
+                    row.EnableInClassList("army-row--selected", army == manager.SelectedArmy);
                     var swatch = MakeSwatch(CampaignManager.OwnerColor(army.Owner));
                     swatch.AddToClassList("swatch--small");
+                    swatch.pickingMode = PickingMode.Ignore;
                     row.Add(swatch);
-                    row.Add(MakeLabel($"{army.GeneralName} — {army.Units.Count}/{ArmyState.MaxUnits} unități, {army.TotalMen} oameni", "line"));
+                    row.Add(MakeLabel($"{army.GeneralName} — {army.Units.Count}/{ArmyState.MaxUnits} unități, {army.TotalMen} oameni" +
+                                      (manager.IsPlayerArmy(army) ? $", mișcare {army.MovementPoints}/{ArmyState.MaxMovement}" : ""), "line"));
+                    var target = army;
+                    row.RegisterCallback<ClickEvent>(_ => manager.SelectArmy(target));
                     c.Add(row);
-                    foreach (var unit in army.Units)
-                        c.Add(MakeLabel($"{unit.Definition.displayName}  {unit.Men}/{unit.MaxMen}", "line", "line--small"));
                 }
+                c.Add(MakeLabel("Click pe o armată pentru detalii și ordine.", "line", "line--muted"));
             }
 
             c.Add(MakeLabel("Vecini", "section"));
@@ -303,6 +318,7 @@ namespace Imperium.UI
         void OpenActionPanel(ActionMode mode)
         {
             if (!manager.IsPlayerProvince(manager.Selected)) return;
+            if (manager.SelectedArmy != null) manager.SelectArmy(null);
             actionMode = mode;
             actionList.scrollOffset = Vector2.zero;
             RefreshActionPanel(manager.Selected);
@@ -386,7 +402,13 @@ namespace Imperium.UI
             var text = $"Tura {report.NewTurn} · {manager.FormatYear(report.NewTurn)}:  " +
                        $"{Signed(report.PlayerGoldGained)} aur,  {Signed(report.PlayerFoodGained)} hrană";
             foreach (var e in report.PlayerEvents) text += "\n" + e;
+            ShowToast(text);
+        }
 
+        void ShowEvents(IReadOnlyList<string> events) => ShowToast(string.Join("\n", events));
+
+        void ShowToast(string text)
+        {
             toast.text = text;
             toast.AddToClassList("toast--visible");
             toastHide?.Pause();

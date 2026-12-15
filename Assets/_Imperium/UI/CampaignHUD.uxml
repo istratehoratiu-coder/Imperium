@@ -51,11 +51,27 @@
                 <ui:Label name="action-subtitle" class="action-panel__subtitle" text="" />
                 <ui:ScrollView name="action-list" class="panel__scroll" />
             </ui:VisualElement>
+
+            <ui:VisualElement name="army-panel" class="panel army-panel hidden">
+                <ui:VisualElement class="panel__header">
+                    <ui:VisualElement name="army-swatch" class="swatch" />
+                    <ui:Label name="army-title" class="panel__title action-panel__title" text="" />
+                    <ui:Button name="army-close" class="close-button" text="X" />
+                </ui:VisualElement>
+                <ui:ScrollView name="army-scroll" class="panel__scroll">
+                    <ui:VisualElement name="army-content" />
+                </ui:ScrollView>
+            </ui:VisualElement>
         </ui:VisualElement>
 
         <ui:Label name="selection-hint" class="panel selection-hint" text="Click pe o provincie pentru detalii" />
         <ui:Button name="end-turn" class="end-turn-button" text="Sfârșit de tură" />
 
-        <ui:Label class="help-line" picking-mode="Ignore" text="WASD / săgeți: cameră   ·   Click dreapta + trage: mută harta   ·   Rotiță: zoom   ·   F: centrează   ·   B: construiește   ·   R: recrutează   ·   Esc: închide / deselectează   ·   Enter: sfârșit de tură" />
+        <ui:Label class="help-line" picking-mode="Ignore" text="Click pe armată: selectează · click pe provincie evidențiată: mută / atacă   ·   WASD: cameră   ·   Click dreapta + trage: mută harta   ·   Rotiță: zoom   ·   F: centrează   ·   B / R: construiește / recrutează   ·   Esc: înapoi   ·   Enter: sfârșit de tură" />
+
+        <!-- Battle dialog: blocks the map while open -->
+        <ui:VisualElement name="modal-overlay" class="modal-overlay hidden">
+            <ui:VisualElement name="modal" class="panel modal" />
+        </ui:VisualElement>
     </ui:VisualElement>
 </ui:UXML>

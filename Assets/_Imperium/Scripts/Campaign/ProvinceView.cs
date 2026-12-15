@@ -26,9 +26,11 @@ namespace Imperium.Campaign
             basePosition = transform.localPosition;
         }
 
-        public void SetVisualState(bool hovered, bool selected, bool neighborOfSelected)
+        /// <param name="moveTint">When an army is selected: colour marking this province as a move / conquest / attack target.</param>
+        public void SetVisualState(bool hovered, bool selected, bool neighborOfSelected, Color? moveTint = null)
         {
             Color c = CampaignManager.OwnerColor(Province.Owner);
+            if (moveTint.HasValue) c = Color.Lerp(c, moveTint.Value, 0.55f);
             float tint = selected ? 0.45f : hovered ? 0.3f : neighborOfSelected ? 0.15f : 0f;
             landMaterial.color = Color.Lerp(c, Color.white, tint);
             targetLift = selected ? SelectedLift : hovered ? HoverLift : 0f;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Imperium.Data;
 using UnityEngine;
 
@@ -18,11 +19,19 @@ namespace Imperium.Campaign
         public CampaignState State { get; private set; }
         public CampaignMapDefinition Map => map;
         public ProvinceState Selected { get; private set; }
+        /// <summary>Selected army, if any. When set, Selected is the province it stands in.</summary>
+        public ArmyState SelectedArmy { get; private set; }
+        /// <summary>An attack waiting for the player to confirm or cancel.</summary>
+        public BattleSetup PendingBattle { get; private set; }
 
         /// <summary>Anything in the state changed (income, owners, buildings...).</summary>
         public event Action StateChanged;
         public event Action<ProvinceState> SelectionChanged;
         public event Action<TurnReport> TurnEnded;
+        public event Action<BattleSetup> BattlePending;
+        public event Action<BattleResult> BattleResolved;
+        /// <summary>Notable things that happened outside of turn end (e.g. a conquest), for the HUD to show.</summary>
+        public event Action<IReadOnlyList<string>> EventsHappened;
 
         void Awake()
         {
@@ -35,18 +44,100 @@ namespace Imperium.Campaign
             State = CampaignState.Create(database, map, playerFaction);
         }
 
+        /// <summary>Selects a province (or nothing) and clears any army selection.</summary>
         public void Select(ProvinceState province)
         {
-            if (province == Selected) return;
+            if (province == Selected && SelectedArmy == null) return;
             Selected = province;
+            SelectedArmy = null;
             SelectionChanged?.Invoke(province);
+        }
+
+        /// <summary>Selects an army and its province. Null clears the army but keeps the province.</summary>
+        public void SelectArmy(ArmyState army)
+        {
+            if (army == SelectedArmy) return;
+            SelectedArmy = army;
+            if (army != null) Selected = army.Province;
+            SelectionChanged?.Invoke(Selected);
         }
 
         public void EndTurn()
         {
+            if (PendingBattle != null) return;
             var report = State.EndTurn();
+            if (SelectedArmy != null && !State.Armies.Contains(SelectedArmy)) SelectedArmy = null;
             TurnEnded?.Invoke(report);
             StateChanged?.Invoke();
+        }
+
+        // ------------------------------------------------------------------ armies
+
+        public bool IsPlayerArmy(ArmyState army) => army != null && army.Owner == State.Player;
+
+        /// <summary>Null if the selected army can move (or attack) into the target, otherwise the reason.</summary>
+        public string CanMoveSelectedTo(ProvinceState target)
+        {
+            if (!IsPlayerArmy(SelectedArmy)) return "Selectează una din armatele tale";
+            return State.CanMove(SelectedArmy, target);
+        }
+
+        /// <summary>Moves the selected army. If enemies stand there, the battle is prepared and waits for confirmation.</summary>
+        public string MoveSelectedArmy(ProvinceState target)
+        {
+            var reason = CanMoveSelectedTo(target);
+            if (reason != null) return reason;
+
+            var army = SelectedArmy;
+            if (State.IsAttack(army, target))
+            {
+                PendingBattle = BattleResolver.Prepare(State, army, target);
+                BattlePending?.Invoke(PendingBattle);
+                return null;
+            }
+
+            var result = State.Move(army, target);
+            Selected = army.Province;
+            SelectionChanged?.Invoke(Selected);
+            if (result.Events.Count > 0) EventsHappened?.Invoke(result.Events);
+            StateChanged?.Invoke();
+            return null;
+        }
+
+        public void ResolvePendingBattle()
+        {
+            if (PendingBattle == null) return;
+            var setup = PendingBattle;
+            PendingBattle = null;
+
+            var result = BattleResolver.Resolve(State, setup);
+            if (SelectedArmy != null && !State.Armies.Contains(SelectedArmy)) SelectedArmy = null;
+            if (SelectedArmy != null) Selected = SelectedArmy.Province;
+
+            BattleResolved?.Invoke(result);
+            SelectionChanged?.Invoke(Selected);
+            StateChanged?.Invoke();
+        }
+
+        public void CancelPendingBattle() => PendingBattle = null;
+
+        public string MergeArmies(ArmyState into, ArmyState from)
+        {
+            if (!IsPlayerArmy(into) || !IsPlayerArmy(from)) return "Poți uni doar armatele tale";
+            var reason = State.Merge(into, from);
+            if (reason != null) return reason;
+            if (!State.Armies.Contains(from) && SelectedArmy == from) SelectedArmy = into;
+            SelectionChanged?.Invoke(Selected);
+            StateChanged?.Invoke();
+            return null;
+        }
+
+        public ArmyState SplitArmy(ArmyState army, ICollection<UnitState> units)
+        {
+            if (!IsPlayerArmy(army)) return null;
+            var created = State.Split(army, units);
+            if (created != null) StateChanged?.Invoke();
+            return created;
         }
 
         // ------------------------------------------------------------------ player commands
