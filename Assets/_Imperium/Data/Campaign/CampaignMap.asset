@@ -13,129 +13,326 @@ MonoBehaviour:
   m_Name: CampaignMap
   m_EditorClassIdentifier: Imperium::Imperium.Data.CampaignMapDefinition
   startYearBC: 264
+  version: 2
   provinces:
-  - id: latium
-    displayName: Latium
+  - id: italia
+    displayName: Italia
     settlementName: Roma
     isCapital: 1
-    mapPosition: {x: 3, y: 2}
+    mapPosition: {x: 12.5, y: 41.9}
+    regionCenter: {x: 12.3, y: 42.8}
     startOwner: {fileID: 11400000, guid: 9ff2d31a5d16e8f479baa27941fede3e, type: 2}
-    baseGold: 300
-    baseFood: 3
+    baseGold: 320
+    baseFood: 4
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
     - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
     neighbors:
-    - etruria
-    - campania
-    - sardinia
-  - id: etruria
-    displayName: Etruria
-    settlementName: Arretium
-    isCapital: 0
-    mapPosition: {x: 1, y: 5}
-    startOwner: {fileID: 11400000, guid: 9ff2d31a5d16e8f479baa27941fede3e, type: 2}
-    baseGold: 150
-    baseFood: 4
-    startingBuildings:
-    - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
-    neighbors:
+    - magna_graecia
     - cisalpina
-    - latium
     - sardinia
-  - id: campania
-    displayName: Campania
-    settlementName: Capua
+  - id: magna_graecia
+    displayName: Magna Graecia
+    settlementName: Tarentum
     isCapital: 0
-    mapPosition: {x: 6, y: -1}
+    mapPosition: {x: 17.2, y: 40.5}
+    regionCenter: {x: 16.2, y: 40}
     startOwner: {fileID: 11400000, guid: 9ff2d31a5d16e8f479baa27941fede3e, type: 2}
-    baseGold: 200
-    baseFood: 5
+    baseGold: 220
+    baseFood: 4
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
     neighbors:
-    - latium
+    - italia
     - sicilia
   - id: cisalpina
     displayName: Gallia Cisalpina
     settlementName: Mediolanum
     isCapital: 1
-    mapPosition: {x: 0, y: 9}
+    mapPosition: {x: 9.2, y: 45.5}
+    regionCenter: {x: 9.8, y: 45.4}
     startOwner: {fileID: 11400000, guid: 56a0a49a6b3716d4fa56eb2ec59f3d96, type: 2}
-    baseGold: 150
+    baseGold: 180
     baseFood: 5
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
     - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
     neighbors:
-    - transalpina
-    - etruria
-  - id: transalpina
-    displayName: Gallia Transalpina
-    settlementName: Narbo
+    - italia
+    - narbonensis
+    - illyria
+    - comata
+    - germania
+  - id: comata
+    displayName: Gallia Comata
+    settlementName: Alesia
     isCapital: 0
-    mapPosition: {x: -6, y: 8}
+    mapPosition: {x: 4.5, y: 47.5}
+    regionCenter: {x: 2, y: 47.3}
     startOwner: {fileID: 11400000, guid: 56a0a49a6b3716d4fa56eb2ec59f3d96, type: 2}
-    baseGold: 120
-    baseFood: 4
+    baseGold: 150
+    baseFood: 5
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
     neighbors:
+    - narbonensis
     - cisalpina
+    - germania
+    - britannia
+  - id: narbonensis
+    displayName: Gallia Narbonensis
+    settlementName: Massalia
+    isCapital: 0
+    mapPosition: {x: 5.4, y: 43.3}
+    regionCenter: {x: 3.6, y: 44.2}
+    startOwner: {fileID: 0}
+    baseGold: 220
+    baseFood: 3
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+    neighbors:
     - hispania
+    - cisalpina
+    - comata
+  - id: britannia
+    displayName: Britannia
+    settlementName: Camulodunum
+    isCapital: 0
+    mapPosition: {x: 0.9, y: 51.9}
+    regionCenter: {x: -1.8, y: 52.6}
+    startOwner: {fileID: 0}
+    baseGold: 100
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - comata
+  - id: germania
+    displayName: Germania
+    settlementName: Mattium
+    isCapital: 0
+    mapPosition: {x: 9.3, y: 51.2}
+    regionCenter: {x: 11, y: 51.8}
+    startOwner: {fileID: 0}
+    baseGold: 100
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - cisalpina
+    - illyria
+    - comata
+    - dacia
+  - id: hispania
+    displayName: Hispania
+    settlementName: Gades
+    isCapital: 0
+    mapPosition: {x: -6.3, y: 36.5}
+    regionCenter: {x: -4, y: 40}
+    startOwner: {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
+    baseGold: 220
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+    neighbors:
+    - narbonensis
+    - numidia
   - id: africa
     displayName: Africa
     settlementName: Carthago
     isCapital: 1
-    mapPosition: {x: 0, y: -9}
+    mapPosition: {x: 10.3, y: 36.9}
+    regionCenter: {x: 9.3, y: 34.3}
     startOwner: {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
-    baseGold: 400
+    baseGold: 420
     baseFood: 4
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
     - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
     neighbors:
-    - sardinia
+    - numidia
     - sicilia
+    - sardinia
+  - id: numidia
+    displayName: Numidia
+    settlementName: Siga
+    isCapital: 0
+    mapPosition: {x: -1.1, y: 35.1}
+    regionCenter: {x: 0.5, y: 33.8}
+    startOwner: {fileID: 0}
+    baseGold: 150
+    baseFood: 3
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - africa
     - hispania
   - id: sicilia
     displayName: Sicilia
     settlementName: Lilybaeum
     isCapital: 0
-    mapPosition: {x: 6, y: -6}
+    mapPosition: {x: 12.5, y: 37.8}
+    regionCenter: {x: 14.1, y: 37.5}
     startOwner: {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
-    baseGold: 250
+    baseGold: 260
     baseFood: 4
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
     neighbors:
-    - campania
+    - magna_graecia
     - africa
   - id: sardinia
-    displayName: Sardinia
+    displayName: Sardinia et Corsica
     settlementName: Caralis
     isCapital: 0
-    mapPosition: {x: -3, y: 0}
+    mapPosition: {x: 9.1, y: 39.2}
+    regionCenter: {x: 9, y: 40.5}
     startOwner: {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
     baseGold: 120
     baseFood: 3
+    buildingSlots: 3
     startingBuildings: []
     neighbors:
-    - etruria
-    - latium
     - africa
-  - id: hispania
-    displayName: Hispania
-    settlementName: Gades
+    - italia
+  - id: illyria
+    displayName: Illyria
+    settlementName: Scodra
     isCapital: 0
-    mapPosition: {x: -11, y: 0}
-    startOwner: {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
-    baseGold: 200
+    mapPosition: {x: 19.5, y: 42.1}
+    regionCenter: {x: 18, y: 43.3}
+    startOwner: {fileID: 0}
+    baseGold: 120
     baseFood: 3
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - macedonia
+    - dacia
+    - cisalpina
+    - germania
+  - id: macedonia
+    displayName: Macedonia
+    settlementName: Pella
+    isCapital: 1
+    mapPosition: {x: 22.5, y: 40.8}
+    regionCenter: {x: 21.8, y: 41.2}
+    startOwner: {fileID: 11400000, guid: f712db57762da604c97f9891ca035c4d, type: 2}
+    baseGold: 260
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+    - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+    - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
+    neighbors:
+    - graecia
+    - thracia
+    - illyria
+    - dacia
+  - id: graecia
+    displayName: Graecia
+    settlementName: Athenae
+    isCapital: 0
+    mapPosition: {x: 23.7, y: 38}
+    regionCenter: {x: 22.2, y: 38.3}
+    startOwner: {fileID: 11400000, guid: f712db57762da604c97f9891ca035c4d, type: 2}
+    baseGold: 300
+    baseFood: 3
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+    neighbors:
+    - macedonia
+    - asia
+  - id: thracia
+    displayName: Thracia
+    settlementName: Seuthopolis
+    isCapital: 0
+    mapPosition: {x: 25.3, y: 42.6}
+    regionCenter: {x: 26.3, y: 42.2}
+    startOwner: {fileID: 0}
+    baseGold: 130
+    baseFood: 3
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - asia
+    - macedonia
+    - dacia
+  - id: dacia
+    displayName: Dacia
+    settlementName: Sarmizegetusa
+    isCapital: 0
+    mapPosition: {x: 23.3, y: 45.6}
+    regionCenter: {x: 25, y: 46.2}
+    startOwner: {fileID: 0}
+    baseGold: 140
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings: []
+    neighbors:
+    - macedonia
+    - thracia
+    - illyria
+    - germania
+  - id: asia
+    displayName: Asia Minor
+    settlementName: Sardes
+    isCapital: 0
+    mapPosition: {x: 28, y: 38.5}
+    regionCenter: {x: 31.5, y: 39}
+    startOwner: {fileID: 11400000, guid: a8a54878fb224594cb4bdf51bc39e229, type: 2}
+    baseGold: 300
+    baseFood: 4
+    buildingSlots: 3
     startingBuildings:
     - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
     neighbors:
-    - africa
-    - transalpina
+    - syria
+    - thracia
+    - graecia
+  - id: syria
+    displayName: Syria
+    settlementName: Antiochia
+    isCapital: 1
+    mapPosition: {x: 36.2, y: 36.2}
+    regionCenter: {x: 37.5, y: 34.2}
+    startOwner: {fileID: 11400000, guid: a8a54878fb224594cb4bdf51bc39e229, type: 2}
+    baseGold: 380
+    baseFood: 4
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+    - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+    - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
+    neighbors:
+    - aegyptus
+    - asia
+  - id: aegyptus
+    displayName: Aegyptus
+    settlementName: Alexandria
+    isCapital: 1
+    mapPosition: {x: 29.9, y: 31.2}
+    regionCenter: {x: 30.5, y: 29.8}
+    startOwner: {fileID: 11400000, guid: ba1681d3ad8cab24789780a5b4f6cfda, type: 2}
+    baseGold: 450
+    baseFood: 7
+    buildingSlots: 3
+    startingBuildings:
+    - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+    - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+    - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
+    neighbors:
+    - syria

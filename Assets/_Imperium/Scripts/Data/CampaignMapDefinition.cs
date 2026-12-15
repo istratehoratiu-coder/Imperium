@@ -14,8 +14,11 @@ namespace Imperium.Data
         public string settlementName;
         public bool isCapital;
 
-        [Tooltip("Position on the map, in map units (x = east, y = north).")]
+        [Tooltip("Settlement position: x = longitude (east), y = latitude (north).")]
         public Vector2 mapPosition;
+
+        [Tooltip("Centre the region's territory grows from (longitude, latitude). Usually inland, unlike a coastal city.")]
+        public Vector2 regionCenter;
 
         [Tooltip("Faction that owns it when the campaign starts. Null = independent.")]
         public FactionDefinition startOwner;
@@ -37,6 +40,9 @@ namespace Imperium.Data
     {
         [Tooltip("Year of turn 1, in years BC. Each turn is one year.")]
         public int startYearBC = 264;
+
+        [Tooltip("Layout version; the editor regenerates older maps automatically.")]
+        public int version;
         public List<ProvinceDefinition> provinces = new List<ProvinceDefinition>();
 
         public ProvinceDefinition Find(string id) => provinces.Find(p => p.id == id);

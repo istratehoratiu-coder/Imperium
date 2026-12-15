@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b28963b9b947f74bb3c450897cf72d4, type: 3}
+  m_Name: Macedonia_Companions
+  m_EditorClassIdentifier: Imperium::Imperium.Data.UnitDefinition
+  displayName: Cavaleria companionilor
+  description: "Hetairoi: cavaleria de \u0219oc a lui Alexandru."
+  unitClass: 4
+  color: {r: 0.8, g: 0.5, b: 0.3, a: 1}
+  recruitCost: 850
+  upkeepPerTurn: 190
+  requiredBuilding: {fileID: 11400000, guid: f98cb385992565041b60fb518fc6760b, type: 2}
+  men: 60
+  healthPerMan: 15
+  attack: 15
+  defense: 11
+  morale: 85
+  speed: 5
+  range: 0
+  bonuses:
+  - against: 3
+    attackBonus: 6
+  - against: 0
+    attackBonus: 3

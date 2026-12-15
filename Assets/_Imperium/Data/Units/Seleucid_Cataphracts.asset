@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b28963b9b947f74bb3c450897cf72d4, type: 3}
+  m_Name: Seleucid_Cataphracts
+  m_EditorClassIdentifier: Imperium::Imperium.Data.UnitDefinition
+  displayName: "Catafrac\u021Bi"
+  description: "C\u0103l\u0103re\u021Bi acoperi\u021Bi \xEEn zale, cu cai proteja\u021Bi."
+  unitClass: 4
+  color: {r: 0.8, g: 0.5, b: 0.3, a: 1}
+  recruitCost: 950
+  upkeepPerTurn: 210
+  requiredBuilding: {fileID: 11400000, guid: f98cb385992565041b60fb518fc6760b, type: 2}
+  men: 50
+  healthPerMan: 18
+  attack: 14
+  defense: 16
+  morale: 80
+  speed: 3.8
+  range: 0
+  bonuses:
+  - against: 3
+    attackBonus: 6
+  - against: 0
+    attackBonus: 3

@@ -27,6 +27,8 @@ namespace Imperium.Campaign
         Vector3 focus;
         Vector3 targetFocus;
         float currentDistance;
+        Camera cam;
+        bool orthographic;
         Bounds bounds;
         bool hasBounds;
 
@@ -35,6 +37,25 @@ namespace Imperium.Campaign
         void Awake()
         {
             currentDistance = distance;
+            Apply();
+        }
+
+        /// <summary>
+        /// Switches to an orthographic view at a fixed angle (the "2D seen at an angle" board look).
+        /// Zoom values are orthographic sizes (half the visible height, in world units).
+        /// </summary>
+        public void ConfigureOrthographic(float pitchDegrees, float minSize, float maxSize, float size)
+        {
+            cam = GetComponent<Camera>();
+            if (cam == null) return;
+            orthographic = true;
+            cam.orthographic = true;
+            cam.nearClipPlane = 1f;
+            cam.farClipPlane = 1000f;
+            pitch = pitchDegrees;
+            minDistance = minSize * 2f;
+            maxDistance = maxSize * 2f;
+            distance = currentDistance = Mathf.Clamp(size * 2f, minDistance, maxDistance);
             Apply();
         }
 
@@ -55,14 +76,23 @@ namespace Imperium.Campaign
         /// <summary>"Grab the map" panning from a mouse delta in pixels.</summary>
         public void DragPan(Vector2 pixelDelta)
         {
-            var move = GroundRotation * new Vector3(pixelDelta.x, 0f, pixelDelta.y);
-            targetFocus = Clamp(targetFocus - move * (dragSpeed * distance));
+            Vector3 move;
+            if (orthographic)
+            {
+                // Exactly follow the cursor: world units per pixel, stretched along z by the tilt.
+                float perPixel = 2f * cam.orthographicSize / Screen.height;
+                move = GroundRotation * new Vector3(pixelDelta.x * perPixel, 0f, pixelDelta.y * perPixel / Mathf.Sin(pitch * Mathf.Deg2Rad));
+            }
+            else move = GroundRotation * new Vector3(pixelDelta.x, 0f, pixelDelta.y) * (dragSpeed * distance);
+            targetFocus = Clamp(targetFocus - move);
             focus = targetFocus; // dragging feels best without lag
         }
 
         public void Zoom(float steps)
         {
-            distance = Mathf.Clamp(distance - steps * zoomStep, minDistance, maxDistance);
+            // Proportional steps feel the same zoomed in or out.
+            float step = orthographic ? distance * 0.15f : zoomStep;
+            distance = Mathf.Clamp(distance - steps * step, minDistance, maxDistance);
         }
 
         public void FocusOn(Vector3 worldPoint, bool instant = false)
@@ -87,6 +117,12 @@ namespace Imperium.Campaign
         void Apply()
         {
             var rotation = Quaternion.Euler(pitch, yaw, 0f);
+            if (orthographic)
+            {
+                cam.orthographicSize = currentDistance * 0.5f;
+                transform.SetPositionAndRotation(focus - rotation * Vector3.forward * 300f, rotation);
+                return;
+            }
             transform.SetPositionAndRotation(focus - rotation * Vector3.forward * currentDistance, rotation);
         }
 

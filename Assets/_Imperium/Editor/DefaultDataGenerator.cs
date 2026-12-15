@@ -50,6 +50,27 @@ namespace Imperium.EditorTools
             var chosen    = Unit("Gauls_ChosenSwordsmen", "Spadasini aleși", UnitClass.HeavyInfantry, 700, 150, 100, 13, 15, 11, 80, 2.4f, 0f, barracks, "Elita nobilimii galice.");
             var gNobles   = Unit("Gauls_NobleCavalry", "Cavalerie nobilă", UnitClass.Cavalry, 750, 170, 60, 14, 14, 10, 70, 4.8f, 0f, stables, "Nobili gali călare, șoc devastator.");
 
+            // Macedonia
+            var peltasts  = Unit("Macedonia_Peltasts", "Peltaști", UnitClass.Missile, 260, 60, 80, 8, 7, 4, 50, 3.2f, 18f, null, "Hărțuitori traci cu sulițe și scut ușor.");
+            var mThureo   = Unit("Macedonia_Thureophoroi", "Tureofori", UnitClass.LightInfantry, 400, 90, 120, 10, 10, 10, 60, 2.5f, 0f, null, "Infanterie versatilă cu scut oval.");
+            var phalangites = Unit("Macedonia_Phalangites", "Falangiți", UnitClass.Spearmen, 550, 110, 160, 10, 8, 16, 70, 1.8f, 0f, barracks, "Zidul de sarise al Macedoniei.");
+            var hypaspists = Unit("Macedonia_Hypaspists", "Hipaspiști", UnitClass.HeavyInfantry, 750, 160, 100, 13, 13, 13, 85, 2.3f, 0f, barracks, "Garda de elită a regelui.");
+            var companions = Unit("Macedonia_Companions", "Cavaleria companionilor", UnitClass.Cavalry, 850, 190, 60, 15, 15, 11, 85, 5.0f, 0f, stables, "Hetairoi: cavaleria de șoc a lui Alexandru.");
+
+            // Seleucids
+            var sArchers  = Unit("Seleucid_SyrianArchers", "Arcași sirieni", UnitClass.Missile, 280, 65, 80, 8, 6, 3, 45, 3.0f, 24f, null, "Arcași cu bătaie lungă.");
+            var sThureo   = Unit("Seleucid_Thureophoroi", "Tureofori sirieni", UnitClass.LightInfantry, 380, 85, 120, 10, 10, 9, 55, 2.5f, 0f, null, "Infanterie de linie din coloniile grecești.");
+            var sPhalanx  = Unit("Seleucid_Phalanx", "Falanga seleucidă", UnitClass.Spearmen, 520, 105, 160, 10, 8, 15, 65, 1.8f, 0f, barracks, "Falangă după modelul macedonean.");
+            var argyraspides = Unit("Seleucid_Argyraspides", "Argiraspizi", UnitClass.HeavyInfantry, 800, 175, 100, 14, 14, 15, 90, 2.1f, 0f, barracks, "„Scuturile de argint”, veterani de elită.");
+            var cataphracts = Unit("Seleucid_Cataphracts", "Catafracți", UnitClass.Cavalry, 950, 210, 50, 18, 14, 16, 80, 3.8f, 0f, stables, "Călăreți acoperiți în zale, cu cai protejați.");
+
+            // Egypt
+            var eArchers  = Unit("Egypt_NubianArchers", "Arcași nubieni", UnitClass.Missile, 260, 60, 80, 8, 7, 3, 45, 3.1f, 24f, null, "Arcași renumiți din sud.");
+            var eInfantry = Unit("Egypt_EgyptianInfantry", "Infanterie egipteană", UnitClass.LightInfantry, 320, 70, 140, 9, 9, 8, 50, 2.5f, 0f, null, "Infanterie localnică, ieftină și numeroasă.");
+            var ePhalanx  = Unit("Egypt_Phalanx", "Falanga ptolemeică", UnitClass.Spearmen, 520, 105, 160, 10, 8, 15, 65, 1.8f, 0f, barracks, "Coloniști greci înarmați cu sarise.");
+            var agema     = Unit("Egypt_RoyalGuard", "Gărzile regale", UnitClass.HeavyInfantry, 780, 170, 100, 14, 14, 14, 85, 2.2f, 0f, barracks, "Agema, garda Ptolemeilor.");
+            var eCavalry  = Unit("Egypt_Cavalry", "Cavaleria ptolemeică", UnitClass.Cavalry, 650, 150, 60, 13, 12, 9, 65, 5.0f, 0f, stables, "Cavalerie greco-egipteană.");
+
             // ---------- Factions ----------
             var rome = Faction("Rome", "Roma", "Republica disciplinată a legiunilor.", new Color(0.75f, 0.12f, 0.12f), 2000,
                 new[] { velites, hastati, principes, triarii, equites },
@@ -64,10 +85,31 @@ namespace Imperium.EditorTools
                 new[] { warband, warband, warband, gSkirm },
                 new[] { "Aneroestes", "Concolitanus", "Britomartus", "Viridomarus", "Ducarius", "Cingetorix" });
 
+            var macedonia = Faction("Macedonia", "Macedonia", "Regatul lui Alexandru, stăpânul Greciei.", new Color(0.2f, 0.35f, 0.78f), 2000,
+                new[] { peltasts, mThureo, phalangites, hypaspists, companions },
+                new[] { phalangites, phalangites, peltasts, companions },
+                new[] { "Antigonos Gonatas", "Demetrios", "Krateros", "Alexandros", "Philippos", "Antigonos Doson" });
+            var seleucids = Faction("Seleucids", "Imperiul Seleucid", "Moștenitorii lui Alexandru în Asia.", new Color(0.9f, 0.55f, 0.12f), 2500,
+                new[] { sArchers, sThureo, sPhalanx, argyraspides, cataphracts },
+                new[] { sPhalanx, sThureo, sArchers, cataphracts },
+                new[] { "Antiochos", "Seleukos", "Achaios", "Molon", "Xenoitas", "Hermeias" });
+            var egypt = Faction("Egypt", "Egiptul Ptolemeic", "Regatul bogat al Nilului.", new Color(0.15f, 0.62f, 0.62f), 2500,
+                new[] { eArchers, eInfantry, ePhalanx, agema, eCavalry },
+                new[] { eInfantry, ePhalanx, eArchers, eCavalry },
+                new[] { "Ptolemaios Philadelphos", "Sostratos", "Patroklos", "Kallikrates", "Agathokles", "Sosibios" });
+
             // ---------- Database ----------
             var db = LoadOrCreate<GameDatabase>(Root + "/GameDatabase.asset");
-            db.factions = new List<FactionDefinition> { rome, carthage, gauls };
-            db.units = new List<UnitDefinition> { velites, hastati, principes, triarii, equites, slingers, iberians, libyans, sacred, numidians, gSkirm, warband, gSpears, chosen, gNobles };
+            db.factions = new List<FactionDefinition> { rome, carthage, gauls, macedonia, seleucids, egypt };
+            db.units = new List<UnitDefinition>
+            {
+                velites, hastati, principes, triarii, equites,
+                slingers, iberians, libyans, sacred, numidians,
+                gSkirm, warband, gSpears, chosen, gNobles,
+                peltasts, mThureo, phalangites, hypaspists, companions,
+                sArchers, sThureo, sPhalanx, argyraspides, cataphracts,
+                eArchers, eInfantry, ePhalanx, agema, eCavalry,
+            };
             db.buildings = new List<BuildingDefinition> { farm, granary, market, forum, barracks, stables };
             db.foodUpkeepPerUnit = 2;
             EditorUtility.SetDirty(db);

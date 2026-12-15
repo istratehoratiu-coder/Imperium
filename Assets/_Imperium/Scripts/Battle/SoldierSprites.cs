@@ -12,7 +12,6 @@ namespace Imperium.Battle
         public const int FootWidth = 32, FootHeight = 48;
         public const int HorseWidth = 56, HorseHeight = 48;
 
-        static readonly Color32 Clear = new Color32(0, 0, 0, 0);
         static readonly Color Skin = new Color(0.86f, 0.66f, 0.5f);
         static readonly Color Metal = new Color(0.72f, 0.72f, 0.76f);
         static readonly Color DarkMetal = new Color(0.45f, 0.45f, 0.5f);
@@ -29,7 +28,7 @@ namespace Imperium.Battle
         public static Texture2D Create(UnitClass cls, Color faction, bool general)
         {
             bool mounted = IsMounted(cls, general);
-            var c = new Canvas(mounted ? HorseWidth : FootWidth, mounted ? HorseHeight : FootHeight);
+            var c = new PixelCanvas(mounted ? HorseWidth : FootWidth, mounted ? HorseHeight : FootHeight);
             var tunic = general ? Gold : faction;
             var shield = Color.Lerp(faction, Color.black, 0.25f);
 
@@ -37,18 +36,10 @@ namespace Imperium.Battle
             else DrawFootSoldier(c, cls, tunic, shield);
 
             c.AddOutline(Outline);
-            var tex = new Texture2D(c.Width, c.Height, TextureFormat.RGBA32, false)
-            {
-                filterMode = FilterMode.Point,
-                wrapMode = TextureWrapMode.Clamp,
-                name = $"Soldier_{cls}{(general ? "_General" : "")}",
-            };
-            tex.SetPixels32(c.Pixels);
-            tex.Apply(false, true);
-            return tex;
+            return c.ToTexture($"Soldier_{cls}{(general ? "_General" : "")}");
         }
 
-        static void DrawFootSoldier(Canvas c, UnitClass cls, Color tunic, Color shield)
+        static void DrawFootSoldier(PixelCanvas c, UnitClass cls, Color tunic, Color shield)
         {
             bool heavy = cls == UnitClass.HeavyInfantry;
             bool missile = cls == UnitClass.Missile;
@@ -95,7 +86,7 @@ namespace Imperium.Battle
             if (missile) c.Rect(22, 16, 4, 3, Leather); // sling pouch
         }
 
-        static void DrawRider(Canvas c, Color tunic, bool general)
+        static void DrawRider(PixelCanvas c, Color tunic, bool general)
         {
             // Horse: body, neck, head, legs, tail (facing right).
             c.Ellipse(26, 17, 15, 6, Horse);
@@ -120,66 +111,6 @@ namespace Imperium.Battle
             if (general) c.Rect(24, 39, 3, 4, Crimson);   // plume
             c.Line(30, 14, 40, 44, Wood);                // spear
             c.Rect(39, 42, 3, 4, Metal);
-        }
-
-        /// <summary>Tiny pixel canvas, origin bottom-left like Texture2D.</summary>
-        class Canvas
-        {
-            public readonly int Width, Height;
-            public readonly Color32[] Pixels;
-
-            public Canvas(int w, int h)
-            {
-                Width = w; Height = h;
-                Pixels = new Color32[w * h];
-                for (int i = 0; i < Pixels.Length; i++) Pixels[i] = Clear;
-            }
-
-            public void Set(int x, int y, Color c)
-            {
-                if (x < 0 || y < 0 || x >= Width || y >= Height) return;
-                Pixels[y * Width + x] = c;
-            }
-
-            public void Rect(int x, int y, int w, int h, Color c)
-            {
-                for (int j = y; j < y + h; j++)
-                    for (int i = x; i < x + w; i++) Set(i, j, c);
-            }
-
-            public void Circle(int cx, int cy, int r, Color c) => Ellipse(cx, cy, r, r, c);
-
-            public void Ellipse(int cx, int cy, int rx, int ry, Color c)
-            {
-                for (int j = -ry; j <= ry; j++)
-                    for (int i = -rx; i <= rx; i++)
-                        if (i * i / (float)(rx * rx) + j * j / (float)(ry * ry) <= 1.05f) Set(cx + i, cy + j, c);
-            }
-
-            public void Line(int x0, int y0, int x1, int y1, Color c)
-            {
-                int steps = Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0));
-                for (int s = 0; s <= steps; s++)
-                {
-                    float t = steps == 0 ? 0f : s / (float)steps;
-                    Set(Mathf.RoundToInt(Mathf.Lerp(x0, x1, t)), Mathf.RoundToInt(Mathf.Lerp(y0, y1, t)), c);
-                }
-            }
-
-            /// <summary>Dark 1-pixel border around everything drawn, so sprites read well on grass.</summary>
-            public void AddOutline(Color c)
-            {
-                var copy = (Color32[])Pixels.Clone();
-                for (int y = 0; y < Height; y++)
-                    for (int x = 0; x < Width; x++)
-                    {
-                        if (copy[y * Width + x].a != 0) continue;
-                        if (Opaque(copy, x - 1, y) || Opaque(copy, x + 1, y) || Opaque(copy, x, y - 1) || Opaque(copy, x, y + 1))
-                            Pixels[y * Width + x] = c;
-                    }
-            }
-
-            bool Opaque(Color32[] p, int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height && p[y * Width + x].a != 0;
         }
     }
 }

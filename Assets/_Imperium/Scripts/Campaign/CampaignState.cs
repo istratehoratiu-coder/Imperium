@@ -56,7 +56,8 @@ namespace Imperium.Campaign
     {
         public const int MaxUnits = 12;
         /// <summary>Provinces an army can move per turn. Conquering or attacking ends its movement.</summary>
-        public const int MaxMovement = 2;
+        /// <summary>Risk-style: one move to a neighbouring region per turn.</summary>
+        public const int MaxMovement = 1;
 
         public int Id { get; }
         public int MovementPoints { get; set; } = MaxMovement;

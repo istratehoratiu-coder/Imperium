@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 48efbced74c9d9c4c848b74b7319983c, type: 3}
+  m_Name: Macedonia
+  m_EditorClassIdentifier: Imperium::Imperium.Data.FactionDefinition
+  displayName: Macedonia
+  description: "Regatul lui Alexandru, st\u0103p\xE2nul Greciei."
+  color: {r: 0.2, g: 0.35, b: 0.78, a: 1}
+  startingGold: 2000
+  startingFood: 0
+  roster:
+  - {fileID: 11400000, guid: 32917fa7e7ca4394a8ff420d9247b5e0, type: 2}
+  - {fileID: 11400000, guid: d76b3623eb83c2747b4552b047cac2e3, type: 2}
+  - {fileID: 11400000, guid: c9ef38a50972e484e84b042d5489f6b4, type: 2}
+  - {fileID: 11400000, guid: 6b29fea10129829489119a0f5cf7cba0, type: 2}
+  - {fileID: 11400000, guid: bfabcc6a991f54745ba794357938396c, type: 2}
+  startingArmy:
+  - {fileID: 11400000, guid: c9ef38a50972e484e84b042d5489f6b4, type: 2}
+  - {fileID: 11400000, guid: c9ef38a50972e484e84b042d5489f6b4, type: 2}
+  - {fileID: 11400000, guid: 32917fa7e7ca4394a8ff420d9247b5e0, type: 2}
+  - {fileID: 11400000, guid: bfabcc6a991f54745ba794357938396c, type: 2}
+  generalNames:
+  - Antigonos Gonatas
+  - Demetrios
+  - Krateros
+  - Alexandros
+  - Philippos
+  - Antigonos Doson

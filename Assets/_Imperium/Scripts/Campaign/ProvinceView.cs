@@ -2,50 +2,45 @@ using UnityEngine;
 
 namespace Imperium.Campaign
 {
-    /// <summary>Visual for one province: a coloured land disc plus its settlement. Created by CampaignMapView.</summary>
+    /// <summary>A province's town on the map: its sprite (inside a camera-facing billboard) and its owner's banner.</summary>
     public class ProvinceView : MonoBehaviour
     {
-        const float HoverLift = 0.1f;
-        const float SelectedLift = 0.25f;
-        const float LiftSpeed = 2f;
+        const float HoverScale = 1.08f;
+        const float SelectedScale = 1.18f;
+        const float ScaleSpeed = 3f;
 
         public ProvinceState Province { get; private set; }
-        public Vector3 LabelAnchor => transform.position + Vector3.up * labelHeight;
 
-        Material landMaterial;
-        Vector3 basePosition;
+        /// <summary>Just above the town sprite, where the HUD puts the province's name tag.</summary>
+        public Vector3 LabelAnchor => transform.position + billboard.up * (labelHeight * scale);
+
+        Transform billboard;
+        Renderer banner;
         float labelHeight;
-        float lift;
-        float targetLift;
+        float scale = 1f;
+        float targetScale = 1f;
 
-        public void Init(ProvinceState province, Material land, float labelAnchorHeight)
+        public void Init(ProvinceState province, Transform billboardRoot, Renderer bannerRenderer, float labelAnchorHeight)
         {
             Province = province;
-            landMaterial = land;
+            billboard = billboardRoot;
+            banner = bannerRenderer;
             labelHeight = labelAnchorHeight;
-            basePosition = transform.localPosition;
         }
 
-        /// <param name="moveTint">When an army is selected: colour marking this province as a move / conquest / attack target.</param>
-        public void SetVisualState(bool hovered, bool selected, bool neighborOfSelected, Color? moveTint = null)
+        public void SetHighlight(bool hovered, bool selected) =>
+            targetScale = selected ? SelectedScale : hovered ? HoverScale : 1f;
+
+        public void SetBanner(Material material)
         {
-            Color c = CampaignManager.OwnerColor(Province.Owner);
-            if (moveTint.HasValue) c = Color.Lerp(c, moveTint.Value, 0.55f);
-            float tint = selected ? 0.45f : hovered ? 0.3f : neighborOfSelected ? 0.15f : 0f;
-            landMaterial.color = Color.Lerp(c, Color.white, tint);
-            targetLift = selected ? SelectedLift : hovered ? HoverLift : 0f;
+            if (banner != null && banner.sharedMaterial != material) banner.sharedMaterial = material;
         }
 
         void Update()
         {
-            if (Mathf.Approximately(lift, targetLift)) return;
-            lift = Mathf.MoveTowards(lift, targetLift, LiftSpeed * Time.deltaTime);
-            transform.localPosition = basePosition + Vector3.up * lift;
-        }
-
-        void OnDestroy()
-        {
-            if (landMaterial != null) Destroy(landMaterial);
+            if (Mathf.Approximately(scale, targetScale)) return;
+            scale = Mathf.MoveTowards(scale, targetScale, ScaleSpeed * Time.deltaTime);
+            billboard.localScale = Vector3.one * scale;
         }
     }
 }

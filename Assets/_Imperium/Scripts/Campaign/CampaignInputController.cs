@@ -107,9 +107,14 @@ namespace Imperium.Campaign
             army = null;
             province = null;
             var ray = worldCamera.ScreenPointToRay(screenPos);
-            if (!Physics.Raycast(ray, out var hit, 500f)) return;
-            army = hit.collider.GetComponentInParent<ArmyView>();
-            province = hit.collider.GetComponentInParent<ProvinceView>();
+            // Sprites (armies, towns) first, then the painted region under the cursor.
+            if (Physics.Raycast(ray, out var hit, 2000f))
+            {
+                army = hit.collider.GetComponentInParent<ArmyView>();
+                province = hit.collider.GetComponentInParent<ProvinceView>();
+                if (army != null || province != null) return;
+            }
+            province = mapView.GetView(mapView.ProvinceAt(ray));
         }
     }
 }
