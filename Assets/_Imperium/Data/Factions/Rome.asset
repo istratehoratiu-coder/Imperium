@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 48efbced74c9d9c4c848b74b7319983c, type: 3}
+  m_Name: Rome
+  m_EditorClassIdentifier: Imperium::Imperium.Data.FactionDefinition
+  displayName: Roma
+  description: "Republica disciplinat\u0103 a legiunilor."
+  color: {r: 0.75, g: 0.12, b: 0.12, a: 1}
+  startingGold: 2000
+  startingFood: 0
+  roster:
+  - {fileID: 11400000, guid: 2a5d346b21922864387d645ba5c76cb6, type: 2}
+  - {fileID: 11400000, guid: b8b738ce860302a4f90f6a5a86f5b1ae, type: 2}
+  - {fileID: 11400000, guid: eebcbe2b6311433428d68b98bab3c8a0, type: 2}
+  - {fileID: 11400000, guid: bb58905a0b81e3743b1d74b66dfde825, type: 2}
+  - {fileID: 11400000, guid: 47259db421e156a439f8d491ce4d6bb2, type: 2}
+  startingArmy:
+  - {fileID: 11400000, guid: b8b738ce860302a4f90f6a5a86f5b1ae, type: 2}
+  - {fileID: 11400000, guid: b8b738ce860302a4f90f6a5a86f5b1ae, type: 2}
+  - {fileID: 11400000, guid: 2a5d346b21922864387d645ba5c76cb6, type: 2}
+  - {fileID: 11400000, guid: eebcbe2b6311433428d68b98bab3c8a0, type: 2}

@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 48efbced74c9d9c4c848b74b7319983c, type: 3}
+  m_Name: Gauls
+  m_EditorClassIdentifier: Imperium::Imperium.Data.FactionDefinition
+  displayName: Galii
+  description: "Triburi numeroase \u0219i feroce."
+  color: {r: 0.2, g: 0.55, b: 0.25, a: 1}
+  startingGold: 1500
+  startingFood: 0
+  roster:
+  - {fileID: 11400000, guid: 9c279ce5883466f49a821065d5c01403, type: 2}
+  - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
+  - {fileID: 11400000, guid: a1efb4c5eea8ebf49b387d16d49f28ca, type: 2}
+  - {fileID: 11400000, guid: c7b79e6cb26c03b40a6e3bc809d65395, type: 2}
+  - {fileID: 11400000, guid: 7864415b8aa33b44ba6dbf6b3019cae0, type: 2}
+  startingArmy:
+  - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
+  - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
+  - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
+  - {fileID: 11400000, guid: 9c279ce5883466f49a821065d5c01403, type: 2}

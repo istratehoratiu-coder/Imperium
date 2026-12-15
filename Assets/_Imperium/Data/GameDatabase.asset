@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f85062b6abdcf8d498f1ccb1fcb8b1ff, type: 3}
+  m_Name: GameDatabase
+  m_EditorClassIdentifier: Imperium::Imperium.Data.GameDatabase
+  factions:
+  - {fileID: 11400000, guid: 9ff2d31a5d16e8f479baa27941fede3e, type: 2}
+  - {fileID: 11400000, guid: 91974df36dae6384f93898c106ec9160, type: 2}
+  - {fileID: 11400000, guid: 56a0a49a6b3716d4fa56eb2ec59f3d96, type: 2}
+  units:
+  - {fileID: 11400000, guid: 2a5d346b21922864387d645ba5c76cb6, type: 2}
+  - {fileID: 11400000, guid: b8b738ce860302a4f90f6a5a86f5b1ae, type: 2}
+  - {fileID: 11400000, guid: eebcbe2b6311433428d68b98bab3c8a0, type: 2}
+  - {fileID: 11400000, guid: bb58905a0b81e3743b1d74b66dfde825, type: 2}
+  - {fileID: 11400000, guid: 47259db421e156a439f8d491ce4d6bb2, type: 2}
+  - {fileID: 11400000, guid: 30ae3af5bf392064598262df870eb55b, type: 2}
+  - {fileID: 11400000, guid: e495f4744a91094488074fdb6b76da34, type: 2}
+  - {fileID: 11400000, guid: 7d670666bf277eb45927d251c05971ba, type: 2}
+  - {fileID: 11400000, guid: 248ba1e47f96cba4691ec7c23aac3517, type: 2}
+  - {fileID: 11400000, guid: 25f9c563c71a7b241a7e98921d642313, type: 2}
+  - {fileID: 11400000, guid: 9c279ce5883466f49a821065d5c01403, type: 2}
+  - {fileID: 11400000, guid: 13ed9d2f925814f4eba27db9bd4e3008, type: 2}
+  - {fileID: 11400000, guid: a1efb4c5eea8ebf49b387d16d49f28ca, type: 2}
+  - {fileID: 11400000, guid: c7b79e6cb26c03b40a6e3bc809d65395, type: 2}
+  - {fileID: 11400000, guid: 7864415b8aa33b44ba6dbf6b3019cae0, type: 2}
+  buildings:
+  - {fileID: 11400000, guid: 824a29a4a2743e04e9b3f91018c40d74, type: 2}
+  - {fileID: 11400000, guid: b4b88f13c0e9bdc40b9e3b1c916ee353, type: 2}
+  - {fileID: 11400000, guid: d194040556b68554699abcf8164612ba, type: 2}
+  - {fileID: 11400000, guid: 8851269bf0d706240b4f8fe890cf7f7d, type: 2}
+  - {fileID: 11400000, guid: 9e29acb846b012a439409fd8afad07b8, type: 2}
+  - {fileID: 11400000, guid: f98cb385992565041b60fb518fc6760b, type: 2}
+  foodUpkeepPerUnit: 1
