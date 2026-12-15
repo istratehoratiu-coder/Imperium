@@ -27,8 +27,8 @@ namespace Imperium.UI
         Label orderTitle, orderStatus, orderCommand;
 
         readonly Dictionary<BattleUnit, VisualElement> cards = new Dictionary<BattleUnit, VisualElement>();
-        readonly Dictionary<BattleUnit, (VisualElement tag, VisualElement men, VisualElement morale)> tags =
-            new Dictionary<BattleUnit, (VisualElement, VisualElement, VisualElement)>();
+        readonly Dictionary<BattleUnit, (VisualElement tag, VisualElement men, VisualElement morale, VisualElement stamina)> tags =
+            new Dictionary<BattleUnit, (VisualElement, VisualElement, VisualElement, VisualElement)>();
         int shownLogCount;
         IVisualElementScheduledItem toastHide;
         float refreshTimer;
@@ -154,8 +154,9 @@ namespace Imperium.UI
                 card.style.borderTopColor = u.IsGeneral ? new Color(0.95f, 0.8f, 0.3f) : sim.Player.Color;
                 card.Add(Label(u.IsGeneral ? $"General {u.Name}" : u.Name, "unit-card__name"));
                 card.Add(Label("", "unit-card__info"));
-                card.Add(Bar(false));
-                card.Add(Bar(true));
+                card.Add(Bar(BarKind.Men));
+                card.Add(Bar(BarKind.Morale));
+                card.Add(Bar(BarKind.Stamina));
                 card.Add(Label("", "unit-card__info"));
                 var unit = u;
                 card.RegisterCallback<ClickEvent>(_ => controller.Select(unit));
@@ -174,11 +175,13 @@ namespace Imperium.UI
                 var info = (Label)card[1];
                 var menFill = card[2][0];
                 var moraleFill = card[3][0];
-                var state = (Label)card[4];
+                var staminaFill = card[4][0];
+                var state = (Label)card[5];
 
                 info.text = $"{u.Men}/{u.StartMen} oameni";
                 menFill.style.width = Length.Percent(100f * u.Men / Mathf.Max(1, u.StartMen));
                 moraleFill.style.width = Length.Percent(Mathf.Clamp(u.Morale, 0f, 100f));
+                staminaFill.style.width = Length.Percent(u.Stamina);
                 state.text = StatusText(u);
 
                 card.EnableInClassList("unit-card--selected", controller.Selected == u);
@@ -193,8 +196,11 @@ namespace Imperium.UI
             UnitStatus.Fled => "A fugit",
             UnitStatus.Routing => "Fuge!",
             UnitStatus.Melee => "În luptă",
-            _ => OrderName(u.Order),
+            _ => OrderName(u.Order) + (u.Running ? " · fugă" : ""),
         };
+
+        static string FatigueText(BattleUnit u) =>
+            u.Stamina >= 70f ? "odihnită" : u.Stamina >= 40f ? "obosită" : u.Stamina >= BattleSimulation.MinStaminaToRun ? "foarte obosită" : "epuizată";
 
         static string OrderName(BattleOrder o) => o switch
         {
@@ -224,21 +230,38 @@ namespace Imperium.UI
             orderTitle.text = u.IsGeneral ? $"General {u.Name}" : u.Name;
             string cls = u.IsGeneral ? "Garda generalului" : u.Class.DisplayName();
             orderStatus.text = $"{cls}  ·  {u.Men} oameni  ·  moral {Mathf.RoundToInt(Mathf.Max(0f, u.Morale))}  ·  {StatusText(u)}" +
-                               (u.Range > 0f ? $"  ·  muniție {u.Ammo}" : "");
+                               (u.Range > 0f ? $"  ·  muniție {u.Ammo}" : "") +
+                               $"\nStamina {Mathf.RoundToInt(u.Stamina)} ({FatigueText(u)})";
 
             bool canCommand = controller.CanCommand(u);
             if (u.IsGeneral)
-                orderCommand.text = "Click pe teren: mută generalul · click pe un inamic: atacă-l. Unitățile din cercul galben primesc ordine și au moral mai bun.";
+                orderCommand.text = "Trage pe teren: desenează drumul generalului · click pe un inamic: atacă-l. Unitățile din cercul galben primesc ordine și au moral mai bun.";
             else if (controller.Phase == BattlePhase.Deploy)
                 orderCommand.text = "Alege ordinul cu care pornește unitatea în bătălie.";
             else if (canCommand)
-                orderCommand.text = "În raza generalului: poți da ordine. Click pe un inamic = atac, click pe teren = mută.";
+                orderCommand.text = "În raza generalului: poți da ordine. Click pe un inamic = atac · trage pe teren = desenează drumul · dublu-click = fugă.";
             else if (!sim.Player.GeneralAlive)
                 orderCommand.text = "Generalul a căzut: unitatea urmează ultimul ordin.";
             else
                 orderCommand.text = "În afara razei generalului: urmează ultimul ordin. Apropie generalul ca să-i dai ordine noi.";
 
             orderButtons.Clear();
+
+            // Pace: walking keeps stamina, running is faster and gives a charge but tires the men.
+            foreach (var (running, label) in new[] { (false, "Mers"), (true, "Fugă (R)") })
+            {
+                var r = running;
+                var b = new Button(() => controller.SetRunning(r)) { text = label, focusable = false };
+                b.AddToClassList("button");
+                b.AddToClassList("pace-button");
+                b.EnableInClassList("order-button--active", u.Running == running);
+                b.SetEnabled(canCommand && u.IsFighting);
+                orderButtons.Add(b);
+            }
+            var spacer = new VisualElement();
+            spacer.AddToClassList("order-break");
+            orderButtons.Add(spacer);
+
             if (u.IsGeneral) return;
             foreach (var (order, label) in Orders)
             {
@@ -261,12 +284,14 @@ namespace Imperium.UI
                 tag.AddToClassList("unit-tag");
                 tag.style.borderBottomColor = u.IsGeneral ? new Color(0.95f, 0.8f, 0.3f) : u.Side.Color;
                 tag.Add(Label(u.IsGeneral ? $"General {u.Name}" : u.Name, "unit-tag__name"));
-                var men = Bar(false, thin: true);
-                var morale = Bar(true, thin: true);
+                var men = Bar(BarKind.Men, thin: true);
+                var morale = Bar(BarKind.Morale, thin: true);
+                var stamina = Bar(BarKind.Stamina, thin: true);
                 tag.Add(men);
                 tag.Add(morale);
+                tag.Add(stamina);
                 labelsLayer.Add(tag);
-                tags[u] = (tag, men[0], morale[0]);
+                tags[u] = (tag, men[0], morale[0], stamina[0]);
             }
         }
 
@@ -277,7 +302,7 @@ namespace Imperium.UI
             foreach (var pair in tags)
             {
                 var u = pair.Key;
-                var (tag, men, morale) = pair.Value;
+                var (tag, men, morale, stamina) = pair.Value;
                 tag.EnableInClassList("hidden", !u.IsActive);
                 if (!u.IsActive) continue;
 
@@ -290,6 +315,7 @@ namespace Imperium.UI
 
                 men.style.width = Length.Percent(100f * u.Men / Mathf.Max(1, u.StartMen));
                 morale.style.width = Length.Percent(Mathf.Clamp(u.Morale, 0f, 100f));
+                stamina.style.width = Length.Percent(u.Stamina);
                 tag.EnableInClassList("unit-tag--selected", controller.Selected == u);
                 tag.EnableInClassList("unit-tag--out", u.Side == sim.Player && controller.Phase == BattlePhase.Fight && !sim.IsCommandable(u));
             }
@@ -365,14 +391,17 @@ namespace Imperium.UI
             return l;
         }
 
-        static VisualElement Bar(bool morale, bool thin = false)
+        enum BarKind { Men, Morale, Stamina }
+
+        static VisualElement Bar(BarKind kind, bool thin = false)
         {
             var bar = new VisualElement { pickingMode = PickingMode.Ignore };
             bar.AddToClassList("bar");
             if (thin) bar.AddToClassList("bar--thin");
             var fill = new VisualElement { pickingMode = PickingMode.Ignore };
             fill.AddToClassList("bar__fill");
-            if (morale) fill.AddToClassList("bar__fill--morale");
+            if (kind == BarKind.Morale) fill.AddToClassList("bar__fill--morale");
+            if (kind == BarKind.Stamina) fill.AddToClassList("bar__fill--stamina");
             bar.Add(fill);
             return bar;
         }

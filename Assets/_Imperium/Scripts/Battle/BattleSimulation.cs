@@ -39,6 +39,15 @@ namespace Imperium.Battle
         const float ChargeDuration = 3f;
         const float RoutAtStrength = 0.12f;
 
+        // Pace and stamina
+        public const float MinStaminaToRun = 15f;
+        const float RunMultiplier = 1.7f;
+        const float ChargeDistance = 30f;        // attackers break into a run this close to their target
+        const float RunDrain = 3.2f;             // stamina per second while running
+        const float MeleeDrain = 1.2f;
+        const float WalkRecovery = 0.4f;
+        const float RestRecovery = 2f;
+
         public readonly List<BattleSide> Sides = new List<BattleSide>();
         public readonly List<BattleUnit> Units = new List<BattleUnit>();
         public readonly List<Volley> Volleys = new List<Volley>();
@@ -261,6 +270,7 @@ namespace Imperium.Battle
         {
             u.Order = order;
             u.OrderTarget = target;
+            u.Path.Clear();
             u.FlankDone = false;
             u.FlankSign = 0;
             u.FlankTarget = null;
@@ -271,6 +281,14 @@ namespace Imperium.Battle
         {
             SetOrder(u, BattleOrder.MoveTo);
             u.MovePoint = ClampToField(point);
+        }
+
+        /// <summary>Move along a drawn path (at least one point). The unit holds at the last point.</summary>
+        public void MoveAlong(BattleUnit u, IList<Vector2> path)
+        {
+            SetOrder(u, BattleOrder.MoveTo);
+            foreach (var p in path) u.Path.Add(ClampToField(p));
+            u.MovePoint = u.Path[u.Path.Count - 1];
         }
 
         /// <summary>The player gives up: every unit routs and the battle ends as a defeat.</summary>
@@ -335,7 +353,9 @@ namespace Imperium.Battle
             if (u.Status == UnitStatus.Routing)
             {
                 var flee = new Vector2(u.Position.x, u.Side.EdgeZ);
-                Step(u, flee, dt, 1.1f, faceMovement: true);
+                u.IsRunningNow = true; // panic: runs regardless of fatigue
+                Step(u, flee, dt, RunMultiplier * 0.9f, faceMovement: true);
+                UpdateStamina(u, dt, moved: true);
                 if (Mathf.Abs(u.Position.y) >= FieldHalfDepth) u.Status = UnitStatus.Fled;
                 return;
             }
@@ -351,12 +371,15 @@ namespace Imperium.Battle
             if (u.MeleeOpponent != null)
             {
                 u.Status = UnitStatus.Melee;
+                u.IsRunningNow = false;
+                u.Stamina = Mathf.Max(0f, u.Stamina - MeleeDrain * dt);
                 Face(u, u.MeleeOpponent.Position - u.Position, dt);
                 return;
             }
 
             Vector2? destination = null;
             float speedFactor = 1f;
+            bool charge = false; // close enough to the target to break into a run
             bool faceMovement = true;
             BattleUnit faceTarget = null;
 
@@ -366,8 +389,10 @@ namespace Imperium.Battle
                 {
                     var t = ValidTarget(u.OrderTarget) ?? NearestEnemy(u);
                     if (t == null) break;
-                    if (u.CanShoot && Vector2.Distance(u.Position, t.Position) <= u.Range * 0.85f) { faceTarget = t; break; }
+                    float dist = Vector2.Distance(u.Position, t.Position);
+                    if (u.CanShoot && dist <= u.Range * 0.85f) { faceTarget = t; break; }
                     destination = t.Position;
+                    charge = dist < ChargeDistance + t.HalfDepth;
                     break;
                 }
                 case BattleOrder.Flank:
@@ -384,7 +409,11 @@ namespace Imperium.Battle
                             u.FlankDone = true;
                         else destination = flankPoint;
                     }
-                    if (u.FlankDone) destination = t.Position;
+                    if (u.FlankDone)
+                    {
+                        destination = t.Position;
+                        charge = Vector2.Distance(u.Position, t.Position) < ChargeDistance + t.HalfDepth;
+                    }
                     break;
                 }
                 case BattleOrder.Skirmish:
@@ -400,7 +429,7 @@ namespace Imperium.Battle
                         // Fall back, facing the enemy, towards our own side.
                         var away = (u.Position - e.Position).normalized + new Vector2(0f, SideSign(u.Side)) * 0.5f;
                         destination = ClampToField(u.Position + away.normalized * 10f);
-                        speedFactor = 0.85f;
+                        charge = true; // skirmishers run to keep their distance
                         faceMovement = false;
                         faceTarget = e;
                     }
@@ -409,8 +438,9 @@ namespace Imperium.Battle
                     break;
                 }
                 case BattleOrder.MoveTo:
-                    if (Vector2.Distance(u.Position, u.MovePoint) < 1.5f) u.Order = BattleOrder.Hold;
-                    else destination = u.MovePoint;
+                    while (u.Path.Count > 1 && Vector2.Distance(u.Position, u.Path[0]) < 2f) u.Path.RemoveAt(0);
+                    if (Vector2.Distance(u.Position, u.MovePoint) < 1.5f) { u.Order = BattleOrder.Hold; u.Path.Clear(); }
+                    else destination = u.Path.Count > 0 ? u.Path[0] : u.MovePoint;
                     break;
                 case BattleOrder.Hold:
                     if (Vector2.Distance(u.Position, u.MovePoint) > 2f) destination = u.MovePoint;
@@ -420,15 +450,28 @@ namespace Imperium.Battle
 
             if (destination.HasValue)
             {
+                // Run when ordered to, or for the final charge; never when exhausted.
+                u.IsRunningNow = (u.Running || charge) && u.CanRun;
+                if (u.IsRunningNow) speedFactor *= RunMultiplier;
+                else if (u.Stamina < 30f) speedFactor *= 0.85f;
                 if (!faceMovement && faceTarget != null) Face(u, faceTarget.Position - u.Position, dt);
                 Step(u, destination.Value, dt, speedFactor, faceMovement);
                 u.Status = UnitStatus.Moving;
+                UpdateStamina(u, dt, moved: true);
             }
             else
             {
+                u.IsRunningNow = false;
                 if (faceTarget != null) Face(u, faceTarget.Position - u.Position, dt);
                 u.Status = UnitStatus.Ready;
+                UpdateStamina(u, dt, moved: false);
             }
+        }
+
+        void UpdateStamina(BattleUnit u, float dt, bool moved)
+        {
+            float change = u.IsRunningNow ? -RunDrain : moved ? WalkRecovery : RestRecovery;
+            u.Stamina = Mathf.Clamp(u.Stamina + change * dt, 0f, 100f);
         }
 
         void Step(BattleUnit u, Vector2 destination, float dt, float speedFactor, bool faceMovement)
@@ -454,7 +497,7 @@ namespace Imperium.Battle
         void EnterMelee(BattleUnit u, BattleUnit enemy)
         {
             u.MeleeOpponent = enemy;
-            if (u.RecentMovement > 6f) u.ChargeTime = ChargeDuration; // came in at speed: charge bonus
+            if (u.IsRunningNow) u.ChargeTime = ChargeDuration; // came in running: charge bonus
             if (enemy.MeleeOpponent == null) enemy.MeleeOpponent = u;
         }
 
@@ -479,8 +522,9 @@ namespace Imperium.Battle
             var o = a.MeleeOpponent;
             int fighters = Mathf.Min(a.Men, a.Files * (a.IsCavalry ? 1 : 2));
             float charge = a.ChargeTime > 0f ? (a.IsCavalry ? 10f : 4f) : 0f;
-            float att = a.Attack + a.BonusAgainst(o) + charge;
-            float def = o.Defense * o.Side.DefenseMultiplier * (o.Order == BattleOrder.Hold && o.RecentMovement < 1f ? 1.2f : 1f);
+            float att = (a.Attack + a.BonusAgainst(o) + charge) * a.FatigueFactor;
+            float def = o.Defense * o.Side.DefenseMultiplier * o.FatigueFactor
+                        * (o.Order == BattleOrder.Hold && o.RecentMovement < 1f ? 1.2f : 1f);
 
             // Hits on the flank or rear hurt more and shake morale.
             var dirFromTarget = (a.Position - o.Position).normalized;

@@ -84,6 +84,20 @@ namespace Imperium.Battle
         public int Files;
         public float Spacing;
 
+        // Pace and fatigue
+        /// <summary>Player's choice for this order: run instead of walk.</summary>
+        public bool Running;
+        /// <summary>Whether the unit actually ran during the last step (for charges, drawing and the HUD).</summary>
+        public bool IsRunningNow;
+        /// <summary>0 (exhausted) to 100 (fresh). Running and fighting drain it, rest restores it.</summary>
+        public float Stamina = 100f;
+        /// <summary>Waypoints still to walk for a drawn move order; MovePoint is the last one.</summary>
+        public readonly List<Vector2> Path = new List<Vector2>();
+
+        public bool CanRun => Stamina >= BattleSimulation.MinStaminaToRun;
+        /// <summary>Combat effectiveness from fatigue: 1 when fresh, 0.6 when exhausted.</summary>
+        public float FatigueFactor => 0.6f + 0.4f * Stamina / 100f;
+
         public bool IsCavalry => Class == UnitClass.Cavalry;
         public bool CanShoot => Range > 0f && Ammo > 0;
         public bool IsActive => Status != UnitStatus.Dead && Status != UnitStatus.Fled;

@@ -48,6 +48,15 @@
     background-color: rgb(120, 170, 230);
 }
 
+.bar__fill--stamina {
+    background-color: rgb(140, 200, 90);
+}
+
+.order-break {
+    width: 100%;
+    height: 0;
+}
+
 .battle-center {
     align-items: center;
 }
@@ -103,7 +112,7 @@
 .order-panel {
     position: absolute;
     left: 16px;
-    bottom: 150px;
+    bottom: 162px;
     width: 360px;
 }
 
@@ -129,7 +138,7 @@
     left: 16px;
     right: 16px;
     bottom: 30px;
-    height: 112px;
+    height: 122px;
     flex-direction: row;
     flex-wrap: nowrap;
     justify-content: center;

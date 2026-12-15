@@ -52,7 +52,7 @@
         <!-- Your units -->
         <ui:VisualElement name="unit-bar" class="unit-bar" picking-mode="Ignore" />
 
-        <ui:Label class="help-line" picking-mode="Ignore" text="Click: selectează · click pe inamic: atacă · click pe teren: mută   ·   G: general   ·   WASD: cameră · Q/E sau click dreapta + trage: rotește · rotiță: zoom · click mijloc: mută   ·   1/2/3: viteză" />
+        <ui:Label class="help-line" picking-mode="Ignore" text="Click: selectează · click pe inamic: atacă · trage pe teren: desenează drumul · dublu-click / R: fugă   ·   G: general   ·   WASD: cameră · Q/E sau click dreapta + trage: rotește · rotiță: zoom · click mijloc: mută   ·   1/2/3: viteză" />
 
         <ui:VisualElement name="result-overlay" class="modal-overlay hidden">
             <ui:VisualElement name="result" class="panel modal" />

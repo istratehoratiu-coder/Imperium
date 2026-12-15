@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using Imperium.Campaign;
 using Imperium.Data;
@@ -44,9 +45,22 @@ namespace Imperium.Battle
         public float Speed { get; private set; } = 1f;
         public bool IsTestBattle { get; private set; }
 
+        public Camera WorldCamera => worldCamera;
+
+        /// <summary>The path being drawn with the mouse right now (empty when not drawing).</summary>
+        public List<Vector2> PathPreview { get; } = new List<Vector2>();
+        public bool PreviewRunning { get; private set; }
+
+        const float PathPointSpacing = 2.5f;
+        const float MinPathLength = 5f;
+        const float DoubleClickTime = 0.3f;
+
         float accumulator;
         BattleUnit dragging;
         Vector2 dragOffset;
+        bool drawingPath;
+        float lastClickTime = -1f;
+        Vector2 lastClickScreen;
 
         void Start()
         {
@@ -121,6 +135,16 @@ namespace Imperium.Battle
             hud.OnSelectionChanged();
         }
 
+        /// <summary>Walk or run for the selected unit's movement (R key, or the buttons in the order panel).</summary>
+        public void SetRunning(bool running)
+        {
+            var u = Selected;
+            if (u == null || !CanCommand(u)) return;
+            u.Running = running;
+            if (drawingPath) PreviewRunning = running;
+            hud.OnSelectionChanged();
+        }
+
         public bool CanCommand(BattleUnit u) =>
             u != null && u.Side == Sim.Player && (Phase == BattlePhase.Deploy || (Phase == BattlePhase.Fight && Sim.IsCommandable(u)));
 
@@ -139,6 +163,7 @@ namespace Imperium.Battle
         {
             if (Phase == BattlePhase.Ended) return;
             Phase = BattlePhase.Ended;
+            CancelPath();
             hud.ShowResult();
         }
 
@@ -160,7 +185,8 @@ namespace Imperium.Battle
                 if (kb.qKey.isPressed) cameraController.RotateBy(-90f * Time.unscaledDeltaTime);
                 if (kb.eKey.isPressed) cameraController.RotateBy(90f * Time.unscaledDeltaTime);
 
-                if (kb.escapeKey.wasPressedThisFrame) Select(null);
+                if (kb.escapeKey.wasPressedThisFrame) { CancelPath(); Select(null); }
+                if (kb.rKey.wasPressedThisFrame && Selected != null) SetRunning(!Selected.Running);
                 if (kb.gKey.wasPressedThisFrame && Sim.Player.General.IsActive) Select(Sim.Player.General);
                 if (kb.digit1Key.wasPressedThisFrame) SetSpeed(1f);
                 if (kb.digit2Key.wasPressedThisFrame) SetSpeed(2f);
@@ -196,7 +222,23 @@ namespace Imperium.Battle
                 return;
             }
 
+            // Battle: a path is being drawn while the left button is held.
+            if (drawingPath)
+            {
+                if (mouse.leftButton.isPressed)
+                {
+                    if (onGround && Vector2.Distance(PathPreview[PathPreview.Count - 1], point) >= PathPointSpacing)
+                        PathPreview.Add(point);
+                }
+                else FinishPath();
+                return;
+            }
+
             if (overUI || !onGround || !mouse.leftButton.wasPressedThisFrame) return;
+
+            bool doubleClick = Time.unscaledTime - lastClickTime < DoubleClickTime && Vector2.Distance(screen, lastClickScreen) < 12f;
+            lastClickTime = Time.unscaledTime;
+            lastClickScreen = screen;
 
             var clicked = Sim.UnitAt(point);
             if (Phase == BattlePhase.Deploy)
@@ -211,14 +253,15 @@ namespace Imperium.Battle
                 return;
             }
 
-            HandleBattleClick(clicked, point);
+            HandleBattleClick(clicked, point, doubleClick);
         }
 
         /// <summary>
-        /// In battle: click your unit to select it; with a unit (or the general) selected, click an enemy to attack it
-        /// or the ground to move there.
+        /// In battle: click your unit to select it. With a unit (or the general) selected: click an enemy to attack it,
+        /// or press on the ground and drag to draw the path (a plain click goes straight there).
+        /// Double-click = run for this order.
         /// </summary>
-        void HandleBattleClick(BattleUnit clicked, Vector2 point)
+        void HandleBattleClick(BattleUnit clicked, Vector2 point, bool doubleClick)
         {
             if (clicked != null && clicked.Side == Sim.Player)
             {
@@ -237,9 +280,45 @@ namespace Imperium.Battle
             {
                 var order = u.Order == BattleOrder.Flank && !u.IsGeneral ? BattleOrder.Flank : BattleOrder.Attack;
                 Sim.SetOrder(u, order, clicked);
+                if (doubleClick) u.Running = true;
+                hud.OnSelectionChanged();
+                return;
             }
-            else Sim.MoveTo(u, point);
-            hud.OnSelectionChanged();
+
+            // Start drawing a path from the unit to the cursor.
+            drawingPath = true;
+            PreviewRunning = u.Running || doubleClick;
+            PathPreview.Clear();
+            PathPreview.Add(u.Position);
+            PathPreview.Add(point);
+        }
+
+        void FinishPath()
+        {
+            drawingPath = false;
+            var u = Selected;
+            if (u != null && Sim.IsCommandable(u) && PathPreview.Count >= 2)
+            {
+                u.Running = PreviewRunning;
+                var points = PathPreview.Skip(1).ToList(); // the first point is where the unit stands
+                if (PathLength(PathPreview) < MinPathLength) Sim.MoveTo(u, points[points.Count - 1]);
+                else Sim.MoveAlong(u, points);
+                hud.OnSelectionChanged();
+            }
+            PathPreview.Clear();
+        }
+
+        void CancelPath()
+        {
+            drawingPath = false;
+            PathPreview.Clear();
+        }
+
+        static float PathLength(List<Vector2> points)
+        {
+            float length = 0f;
+            for (int i = 1; i < points.Count; i++) length += Vector2.Distance(points[i - 1], points[i]);
+            return length;
         }
 
         bool TryGroundPoint(Vector2 screen, out Vector2 point)
