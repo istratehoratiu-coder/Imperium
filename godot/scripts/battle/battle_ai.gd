@@ -1,10 +1,10 @@
 class_name BattleAI
 extends RefCounted
 ## Simple enemy commander: gives each class a sensible order, makes defenders advance once the enemy
-## is close (or after a while), and keeps the general behind the battle line, out of the fighting.
+## is close (or after a while; it only knows about enemies its regiments can see), and keeps the general behind the battle line, out of the fighting.
 
 const THINK_INTERVAL := 1.0
-const DEFENDER_ADVANCE_TIME := 90.0
+const DEFENDER_ADVANCE_TIME := 120.0
 
 var _sim: BattleSimulation
 var _side: BattleSide
@@ -33,7 +33,7 @@ func update(dt: float) -> void:
 		# Holding infantry goes forward when the enemy gets close, or when waiting has gone on too long.
 		if u.order == BattleUnit.Order.HOLD and u.unit_class != UnitDef.UnitClass.MISSILE:
 			var e := _sim.nearest_enemy(u)
-			if e != null and (e.position.distance_to(u.position) < 45.0 or _sim.time > DEFENDER_ADVANCE_TIME):
+			if (e != null and e.position.distance_to(u.position) < 45.0) or _sim.time > DEFENDER_ADVANCE_TIME:
 				_sim.set_order(u, BattleUnit.Order.ATTACK)
 		# Out of ammunition: missile troops join the melee.
 		if u.order == BattleUnit.Order.SKIRMISH and u.missile_range > 0.0 and u.ammo == 0:

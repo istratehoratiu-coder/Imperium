@@ -50,6 +50,8 @@ var flank_sign := 0
 var flank_done := false
 var flank_target: BattleUnit
 var in_command_range := false
+## Whether each side (by index) can see this unit right now. Always true for its own side.
+var seen_by: Array[bool] = [true, true]
 var near_general := false
 
 var files := 8

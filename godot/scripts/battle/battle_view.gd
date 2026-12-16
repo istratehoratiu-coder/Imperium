@@ -1,55 +1,76 @@
 class_name BattleView
-extends Node2D
-## Draws the battle (port of the Unity BattleRenderer, as a top-down 2D view with upright pixel-art soldiers):
-## ground, deployment zone, every soldier, the fallen, missile volleys, move paths, the command radius and
-## the selection. Each soldier has his own position that walks towards his slot in the formation, so wheeling,
-## routing and filling gaps look smooth instead of the whole block jumping.
+extends Node3D
+## Draws the battle in 3D: sky and sun, the hilly ground and its woods, every soldier as an upright pixel-art
+## billboard standing on the terrain, the fallen, missile volleys, drawn paths, the command radius, the selection
+## and the deployment zone. Each soldier has his own position that walks towards his slot in the formation, so
+## wheeling, routing and filling gaps look smooth instead of the whole block jumping.
 ##
-## Battle coordinates (x, z) map to the screen as x -> right, z -> up (so the player, at negative z, is at the bottom).
+## Battle coordinates (x, z), kept in a Vector2 (x, y), map to the 3D world as (x, height, -z): the player, at
+## negative z, is towards +Z and looks along -Z at the enemy.
 
-const SCALE := 8.0 ## screen pixels per battle unit (at zoom 1)
 const FOOT_HEIGHT := 1.8
 const HORSE_HEIGHT := 2.5
-const MAX_FALLEN := 6000
+const MAX_FALLEN_PER_SPRITE := 3000
+const FLOATS_PER_SOLDIER := 20 ## MultiMesh buffer: 12 transform + 4 colour + 4 custom
 
 const GROUND := Color(0.42, 0.5, 0.3)
-const GROUND_DARK := Color(0.39, 0.475, 0.28)
-const DEPLOY_ZONE := Color(0.5, 0.62, 0.36, 0.55)
-const COMMAND_RING := Color(1.0, 0.85, 0.3, 0.8)
+const GROUND_HIGH := Color(0.56, 0.58, 0.36)
+const FOREST_FLOOR := Color(0.25, 0.31, 0.17)
+const TRUNK := Color(0.33, 0.23, 0.14)
+const LEAVES := Color(0.11, 0.22, 0.09)
+const LEAVES_LIGHT := Color(0.15, 0.28, 0.11)
+const DEPLOY_ZONE := Color(0.55, 0.85, 0.4, 0.28)
+const DEPLOY_EDGE := Color(0.8, 0.95, 0.6, 0.9)
+const COMMAND_RING := Color(1.0, 0.85, 0.3, 0.85)
 const SELECTION := Color(0.4, 1.0, 0.4)
-const MISSILE := Color(0.2, 0.15, 0.1)
+const MISSILE := Color(0.15, 0.11, 0.08)
 const WALK_PATH := Color(0.95, 0.92, 0.8)
 const RUN_PATH := Color(1.0, 0.55, 0.15)
+const FIELD_EDGE := Color(0.25, 0.2, 0.12, 0.7)
+
+const SOLDIER_SHADER := preload("res://shaders/battle_soldier.gdshader")
 
 var sim: BattleSimulation
 var screen: BattleScreen
+var terrain: BattleTerrain
 
 ## Visual state of one regiment's soldiers.
 class Formation:
 	var pos := PackedVector2Array()
+	var hgt := PackedFloat32Array() ## ground height under each soldier
 	var count := 0
 	var texture: Texture2D
 	var height := FOOT_HEIGHT
 	var size := Vector2.ZERO ## sprite size in battle units
+	var node: MultiMeshInstance3D
+	var buffer := PackedFloat32Array()
 
 var _formations := {} # BattleUnit -> Formation
-var _fallen: _FallenLayer
+var _fallen := {} # Texture2D -> MultiMeshInstance3D
+var _materials := {} # Texture2D -> ShaderMaterial
 var _clock := 0.0
+var _quad: QuadMesh
+var _overlay: ImmediateMesh
+var _volleys: ImmediateMesh
+var _overlay_material: StandardMaterial3D
+var _volley_material: StandardMaterial3D
+var _deploy_zone: MeshInstance3D
+var _everywhere := AABB(Vector3(-600, -100, -600), Vector3(1200, 300, 1200))
 
 
 func setup(simulation: BattleSimulation, owner: BattleScreen) -> void:
 	sim = simulation
 	screen = owner
-	var ground := _Ground.new()
-	add_child(ground)
-	_fallen = _FallenLayer.new()
-	add_child(_fallen)
-	# Soldiers and overlays are drawn by this node, above the ground and the fallen.
-	z_index = 0
-	ground.z_index = -2
-	_fallen.z_index = -1
-	ground.show_behind_parent = true
-	_fallen.show_behind_parent = true
+	terrain = sim.terrain
+	_build_environment()
+	_build_ground()
+	_build_trees()
+	_build_deploy_zone()
+	_build_overlays()
+
+	_quad = QuadMesh.new()
+	_quad.size = Vector2.ONE
+	_quad.center_offset = Vector3(0, 0.5, 0)
 	for u in sim.units:
 		var tex := SoldierSprites.create(u.unit_class, u.side.color, u.is_general)
 		var f := Formation.new()
@@ -57,19 +78,340 @@ func setup(simulation: BattleSimulation, owner: BattleScreen) -> void:
 		f.height = HORSE_HEIGHT if SoldierSprites.is_mounted(u.unit_class, u.is_general) else FOOT_HEIGHT
 		f.size = Vector2(f.height * tex.get_width() / float(tex.get_height()), f.height)
 		f.count = u.men
-		f.pos.resize(maxi(1, u.start_men))
+		var capacity := maxi(1, u.start_men)
+		f.pos.resize(capacity)
+		f.hgt.resize(capacity)
 		for i in f.count:
 			f.pos[i] = _slot(u, i, f.count)
+			f.hgt[i] = terrain.height_at(f.pos[i])
+		_create_formation_node(f, capacity)
 		_formations[u] = f
 
 
-static func to_screen(p: Vector2) -> Vector2:
-	return Vector2(p.x * SCALE, -p.y * SCALE)
+static func to_3d(p: Vector2, height := 0.0) -> Vector3:
+	return Vector3(p.x, height, -p.y)
 
 
-static func to_battle(s: Vector2) -> Vector2:
-	return Vector2(s.x / SCALE, -s.y / SCALE)
+static func to_battle(v: Vector3) -> Vector2:
+	return Vector2(v.x, -v.z)
 
+
+## The 3D point on the ground at a battle position, raised by `lift`.
+func ground(p: Vector2, lift := 0.0) -> Vector3:
+	return to_3d(p, terrain.height_at(p) + lift)
+
+
+## Height of a unit's sprites (for name tags).
+static func sprite_height(u: BattleUnit) -> float:
+	return HORSE_HEIGHT if SoldierSprites.is_mounted(u.unit_class, u.is_general) else FOOT_HEIGHT
+
+
+## Where a ray (from the camera) first meets the ground, as a battle position; null if it never does.
+func ray_to_ground(from: Vector3, dir: Vector3) -> Variant:
+	if dir.y > -0.0001 and from.y > 60.0:
+		return null
+	var step := 3.0
+	var t := 0.0
+	var prev := 0.0
+	while t < 2500.0:
+		var p := from + dir * t
+		if p.y <= terrain.height_at(to_battle(p)):
+			# Refine between the last point above the ground and this one.
+			var lo := prev
+			var hi := t
+			for i in 10:
+				var mid := (lo + hi) * 0.5
+				var q := from + dir * mid
+				if q.y <= terrain.height_at(to_battle(q)):
+					hi = mid
+				else:
+					lo = mid
+			return to_battle(from + dir * hi)
+		prev = t
+		t += step
+		step = minf(step * 1.04, 12.0)
+	return null
+
+
+# ------------------------------------------------------------------ the world
+
+func _build_environment() -> void:
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.33, 0.52, 0.78)
+	sky_material.sky_horizon_color = Color(0.74, 0.79, 0.82)
+	sky_material.ground_horizon_color = Color(0.74, 0.79, 0.82)
+	sky_material.ground_bottom_color = Color(0.32, 0.36, 0.28)
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.72, 0.78, 0.84)
+	env.fog_density = 0.00018
+	env.fog_sky_affect = 0.15
+	var world := WorldEnvironment.new()
+	world.environment = env
+	add_child(world)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48.0, -30.0, 0.0)
+	sun.light_energy = 1.15
+	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 320.0
+	add_child(sun)
+
+
+## The terrain as one mesh straight from the height map, coloured by height and woods.
+func _build_ground() -> void:
+	var cols := terrain.cols
+	var rows := terrain.rows
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	verts.resize(cols * rows)
+	normals.resize(cols * rows)
+	colors.resize(cols * rows)
+	var c := BattleTerrain.CELL
+	for j in rows:
+		for i in cols:
+			var k := j * cols + i
+			var p := terrain.origin + Vector2(i, j) * c
+			var h := terrain.heights[k]
+			verts[k] = to_3d(p, h)
+			var hl := terrain.heights[j * cols + maxi(i - 1, 0)]
+			var hr := terrain.heights[j * cols + mini(i + 1, cols - 1)]
+			var hd := terrain.heights[maxi(j - 1, 0) * cols + i]
+			var hu := terrain.heights[mini(j + 1, rows - 1) * cols + i]
+			normals[k] = Vector3(-(hr - hl) / (2.0 * c), 1.0, (hu - hd) / (2.0 * c)).normalized()
+			var col := GROUND.lerp(GROUND_HIGH, clampf(h / 16.0, 0.0, 1.0))
+			col = col.lerp(FOREST_FLOOR, terrain.forest[k])
+			var n := (hash01(k * 2654435761) - 0.5) * 0.06
+			col = Color(col.r + n, col.g + n * 1.2, col.b + n * 0.6)
+			if absf(p.x) > terrain.half_width or absf(p.y) > terrain.half_depth:
+				col = col.darkened(0.1)
+			colors[k] = col
+	var indices := PackedInt32Array()
+	indices.resize((cols - 1) * (rows - 1) * 6)
+	var n_idx := 0
+	for j in rows - 1:
+		for i in cols - 1:
+			var k := j * cols + i
+			indices[n_idx] = k
+			indices[n_idx + 1] = k + 1
+			indices[n_idx + 2] = k + cols
+			indices[n_idx + 3] = k + 1
+			indices[n_idx + 4] = k + cols + 1
+			indices[n_idx + 5] = k + cols
+			n_idx += 6
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(node)
+
+
+## Woods: simple low-poly trees, all in one MultiMesh. A few lone trees dot the open ground too.
+func _build_trees() -> void:
+	var transforms: Array[Transform3D] = []
+	var tints: Array[Color] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain.cols * 7919 + int(terrain.heights[terrain.heights.size() / 2] * 1000.0)
+	var spacing := 4.2
+	var y := terrain.origin.y
+	while y < -terrain.origin.y:
+		var x := terrain.origin.x
+		while x < -terrain.origin.x:
+			var p := Vector2(x, y) + Vector2(rng.randf_range(-1.6, 1.6), rng.randf_range(-1.6, 1.6))
+			var f := terrain.forest_at(p)
+			var place := rng.randf() < f * 0.95 if f > 0.25 else rng.randf() < 0.0025
+			if place:
+				var s := rng.randf_range(0.75, 1.3)
+				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.2), s))
+				transforms.append(Transform3D(basis, ground(p, -0.3)))
+				var shade := rng.randf_range(0.8, 1.15)
+				tints.append(Color(shade, shade * rng.randf_range(0.95, 1.08), shade))
+			x += spacing
+		y += spacing
+	if transforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _tree_mesh()
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, tints[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	node.material_override = mat
+	add_child(node)
+
+
+static func _tree_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cylinder(st, 0.35, 0.0, 2.4, 6, TRUNK)
+	_cone(st, 2.7, 1.8, 4.4, 8, LEAVES)
+	_cone(st, 2.0, 4.0, 4.6, 8, LEAVES_LIGHT)
+	return st.commit()
+
+
+static func _cone(st: SurfaceTool, radius: float, base_y: float, height: float, sides: int, col: Color) -> void:
+	var tip := Vector3(0.0, base_y + height, 0.0)
+	for i in sides:
+		var a0 := TAU * i / sides
+		var a1 := TAU * (i + 1) / sides
+		var p0 := Vector3(cos(a0) * radius, base_y, sin(a0) * radius)
+		var p1 := Vector3(cos(a1) * radius, base_y, sin(a1) * radius)
+		var n0 := Vector3(cos(a0) * height, radius, sin(a0) * height).normalized()
+		var n1 := Vector3(cos(a1) * height, radius, sin(a1) * height).normalized()
+		st.set_color(col)
+		st.set_normal(n0)
+		st.add_vertex(p0)
+		st.set_normal(n1)
+		st.add_vertex(p1)
+		st.set_normal((n0 + n1).normalized())
+		st.add_vertex(tip)
+		st.set_color(col.darkened(0.35))
+		st.set_normal(Vector3.DOWN)
+		st.add_vertex(Vector3(0.0, base_y, 0.0))
+		st.add_vertex(p1)
+		st.add_vertex(p0)
+
+
+static func _cylinder(st: SurfaceTool, radius: float, base_y: float, height: float, sides: int, col: Color) -> void:
+	st.set_color(col)
+	for i in sides:
+		var a0 := TAU * i / sides
+		var a1 := TAU * (i + 1) / sides
+		var n0 := Vector3(cos(a0), 0.0, sin(a0))
+		var n1 := Vector3(cos(a1), 0.0, sin(a1))
+		var b0 := n0 * radius + Vector3(0, base_y, 0)
+		var b1 := n1 * radius + Vector3(0, base_y, 0)
+		var t0 := b0 + Vector3(0, height, 0)
+		var t1 := b1 + Vector3(0, height, 0)
+		for v in [[n0, b0], [n1, b1], [n1, t1], [n0, b0], [n1, t1], [n0, t0]]:
+			st.set_normal(v[0])
+			st.add_vertex(v[1])
+
+
+## The player's deployment zone as a translucent sheet lying on the ground (shown only while deploying).
+func _build_deploy_zone() -> void:
+	var x0 := -BattleSimulation.DEPLOY_HALF_WIDTH
+	var x1 := BattleSimulation.DEPLOY_HALF_WIDTH
+	var z0 := -BattleSimulation.DEPLOY_BACK
+	var z1 := -BattleSimulation.DEPLOY_FRONT
+	var step := 4.0
+	var nx := int(ceil((x1 - x0) / step))
+	var nz := int(ceil((z1 - z0) / step))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(DEPLOY_ZONE)
+	for j in nz:
+		for i in nx:
+			var a := Vector2(x0 + i * step, z0 + j * step)
+			var b := Vector2(minf(a.x + step, x1), minf(a.y + step, z1))
+			var q := [ground(a, 0.3), ground(Vector2(b.x, a.y), 0.3), ground(b, 0.3), ground(Vector2(a.x, b.y), 0.3)]
+			for v in [q[0], q[1], q[2], q[0], q[2], q[3]]:
+				st.add_vertex(v)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_deploy_zone = MeshInstance3D.new()
+	_deploy_zone.mesh = st.commit()
+	_deploy_zone.material_override = mat
+	_deploy_zone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_deploy_zone)
+
+
+func _build_overlays() -> void:
+	_overlay_material = StandardMaterial3D.new()
+	_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_overlay_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_overlay_material.vertex_color_use_as_albedo = true
+	_overlay_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_overlay_material.render_priority = 1
+	_overlay = ImmediateMesh.new()
+	var node := MeshInstance3D.new()
+	node.mesh = _overlay
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = _everywhere
+	add_child(node)
+
+	_volley_material = StandardMaterial3D.new()
+	_volley_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_volley_material.vertex_color_use_as_albedo = true
+	_volleys = ImmediateMesh.new()
+	var vnode := MeshInstance3D.new()
+	vnode.mesh = _volleys
+	vnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vnode.custom_aabb = _everywhere
+	add_child(vnode)
+
+
+func _create_formation_node(f: Formation, capacity: int) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = _quad
+	mm.instance_count = capacity
+	mm.visible_instance_count = f.count
+	# Fill the parts of the buffer that never change: sprite size in the basis, white tint.
+	f.buffer.resize(capacity * FLOATS_PER_SOLDIER)
+	f.buffer.fill(0.0)
+	for i in capacity:
+		var o := i * FLOATS_PER_SOLDIER
+		f.buffer[o] = f.size.x
+		f.buffer[o + 5] = f.size.y
+		f.buffer[o + 10] = 1.0
+		f.buffer[o + 12] = 0.95
+		f.buffer[o + 13] = 0.95
+		f.buffer[o + 14] = 0.95
+		f.buffer[o + 15] = 1.0
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = _soldier_material(f.texture)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = _everywhere
+	add_child(node)
+	f.node = node
+
+
+func _soldier_material(tex: Texture2D) -> ShaderMaterial:
+	if not _materials.has(tex):
+		var mat := ShaderMaterial.new()
+		mat.shader = SOLDIER_SHADER
+		mat.set_shader_parameter("sprite", tex)
+		_materials[tex] = mat
+	return _materials[tex]
+
+
+# ------------------------------------------------------------------ per frame
 
 func _process(delta: float) -> void:
 	if sim == null:
@@ -78,9 +420,18 @@ func _process(delta: float) -> void:
 	var dt := delta * screen.speed if fighting else delta
 	_clock += dt
 	var snap := screen.phase == BattleScreen.Phase.DEPLOY
-	for u in _formations:
-		_update_formation(u, _formations[u], dt, snap)
-	queue_redraw()
+	var cam_right := screen.camera_right()
+	var player := sim.player()
+	for u: BattleUnit in _formations:
+		var f: Formation = _formations[u]
+		_update_formation(u, f, dt, snap)
+		var shown := u.is_active() and sim.can_see(player, u)
+		f.node.visible = shown
+		if shown:
+			_write_formation(u, f, cam_right)
+	_deploy_zone.visible = screen.phase == BattleScreen.Phase.DEPLOY
+	_draw_overlays()
+	_draw_volleys()
 
 
 func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> void:
@@ -90,8 +441,9 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 		var front := mini(f.count, u.files * 2)
 		var victim := f.count - 1 if u.status == BattleUnit.Status.ROUTING or not u.is_active() else sim.rng.randi_range(0, front - 1)
 		if u.status != BattleUnit.Status.FLED:
-			_fallen.add(f, f.pos[victim], sim.rng.randf())
+			_add_fallen(f, f.pos[victim], sim.rng.randf())
 		f.pos[victim] = f.pos[f.count - 1]
+		f.hgt[victim] = f.hgt[f.count - 1]
 		f.count -= 1
 	if not u.is_active():
 		return
@@ -100,16 +452,38 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 	var max_step := u.speed * run * 1.25 * dt
 	for i in f.count:
 		var target := _slot(u, i, f.count)
-		if snap:
-			f.pos[i] = target
-			continue
 		var d := target - f.pos[i]
 		var dist := d.length()
 		if dist < 0.001:
 			continue
-		# Catch up faster when far behind (e.g. after a sharp turn), never teleport.
-		var step := max_step + dist * 1.5 * dt
-		f.pos[i] = target if dist <= step else f.pos[i] + d / dist * step
+		if snap:
+			f.pos[i] = target
+		else:
+			# Catch up faster when far behind (e.g. after a sharp turn), never teleport.
+			var step := max_step + dist * 1.5 * dt
+			f.pos[i] = target if dist <= step else f.pos[i] + d / dist * step
+		f.hgt[i] = terrain.height_at(f.pos[i])
+
+
+## Copies the soldiers' positions into the MultiMesh: each stands on the ground, bobbing while on the move.
+func _write_formation(u: BattleUnit, f: Formation, cam_right: Vector2) -> void:
+	# Sprites are drawn facing right on screen; mirror them when the unit faces left as seen by the camera.
+	var flip := 1.0 if u.forward.dot(cam_right) < -0.05 else 0.0
+	var moving := u.status == BattleUnit.Status.MOVING or u.status == BattleUnit.Status.ROUTING
+	var t := _clock * (13.0 if u.is_running_now or u.status == BattleUnit.Status.ROUTING else 8.0)
+	var buf := f.buffer
+	for i in f.count:
+		var o := i * FLOATS_PER_SOLDIER
+		var p := f.pos[i]
+		var bob := absf(sin(t + hash01(u.id * 31 + i) * 6.0)) * 0.12 if moving else 0.0
+		buf[o + 3] = p.x
+		buf[o + 7] = f.hgt[i] + bob - 0.05
+		buf[o + 11] = -p.y
+		buf[o + 16] = flip
+	f.buffer = buf
+	var mm := f.node.multimesh
+	mm.buffer = buf
+	mm.visible_instance_count = f.count
 
 
 ## Where soldier i of n stands: a slot in the ranks, or a loose crowd when routing.
@@ -132,56 +506,77 @@ func _slot(u: BattleUnit, i: int, n: int) -> Vector2:
 	return u.position + u.right() * x + u.forward * z
 
 
-# ------------------------------------------------------------------ drawing
-
-func _draw() -> void:
-	if sim == null:
+## A fallen soldier: his sprite lying flat on the ground, darkened.
+func _add_fallen(f: Formation, pos: Vector2, rnd: float) -> void:
+	var node: MultiMeshInstance3D = _fallen.get(f.texture)
+	if node == null:
+		var plane := PlaneMesh.new()
+		plane.size = Vector2.ONE
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = plane
+		mm.instance_count = MAX_FALLEN_PER_SPRITE
+		mm.visible_instance_count = 0
+		var mat := StandardMaterial3D.new()
+		mat.albedo_texture = f.texture
+		mat.albedo_color = Color(0.5, 0.46, 0.43)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = 0.5
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		node = MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.custom_aabb = _everywhere
+		add_child(node)
+		_fallen[f.texture] = node
+	var mm := node.multimesh
+	var n := mm.visible_instance_count
+	if n >= MAX_FALLEN_PER_SPRITE:
 		return
+	var angle := (rnd - 0.5) * 0.8 + PI * 0.5 + (PI if rnd > 0.5 else 0.0)
+	var basis := Basis(Vector3.UP, angle) * Basis.from_scale(Vector3(f.size.x, 1.0, f.size.y))
+	mm.set_instance_transform(n, Transform3D(basis, ground(pos, 0.06)))
+	mm.visible_instance_count = n + 1
+
+
+# ------------------------------------------------------------------ overlays
+
+var _ov_verts := PackedVector3Array()
+var _ov_colors := PackedColorArray()
+
+
+func _draw_overlays() -> void:
+	_ov_verts.clear()
+	_ov_colors.clear()
 	if screen.phase == BattleScreen.Phase.DEPLOY:
-		_draw_deploy_zone()
-	_draw_rings()
+		var x := BattleSimulation.DEPLOY_HALF_WIDTH
+		var zf := -BattleSimulation.DEPLOY_FRONT
+		var zb := -BattleSimulation.DEPLOY_BACK
+		_ribbon([Vector2(-x, zf), Vector2(x, zf), Vector2(x, zb), Vector2(-x, zb), Vector2(-x, zf)], DEPLOY_EDGE, 0.8)
+	# Field edge
+	var hw := BattleSimulation.FIELD_HALF_WIDTH
+	var hd := BattleSimulation.FIELD_HALF_DEPTH
+	_ribbon([Vector2(-hw, -hd), Vector2(hw, -hd), Vector2(hw, hd), Vector2(-hw, hd), Vector2(-hw, -hd)], FIELD_EDGE, 1.2)
+
+	var g := sim.player().general
+	if sim.player().general_alive():
+		_ring(g.position, BattleSimulation.COMMAND_RADIUS, COMMAND_RING, 0.7)
+	var s := screen.selected
+	if s != null and s.is_active() and sim.can_see(sim.player(), s):
+		_ring(s.position, maxf(s.half_width(), s.half_depth()) + 2.0, SELECTION, 0.6)
 	_draw_paths()
 
-	# Back to front: units farther up the screen first.
-	var order: Array = _formations.keys().filter(func(u: BattleUnit) -> bool: return u.is_active())
-	order.sort_custom(func(a: BattleUnit, b: BattleUnit) -> bool: return a.position.y > b.position.y)
-	for u in order:
-		_draw_formation(u, _formations[u])
-	_draw_volleys()
-
-
-func _draw_formation(u: BattleUnit, f: Formation) -> void:
-	# Sprites are drawn facing right; mirror them when the unit faces left on screen.
-	var flip := u.forward.x < -0.05
-	var moving := u.status == BattleUnit.Status.MOVING or u.status == BattleUnit.Status.ROUTING
-	var t := _clock * (13.0 if u.is_running_now or u.status == BattleUnit.Status.ROUTING else 8.0)
-	var w := f.size.x * SCALE
-	var h := f.size.y * SCALE
-	var size := Vector2(-w if flip else w, h)
-	for i in f.count:
-		var bob := absf(sin(t + hash01(u.id * 31 + i) * 6.0)) * 0.12 * SCALE if moving else 0.0
-		var p := to_screen(f.pos[i])
-		var rect := Rect2(Vector2(p.x - size.x * 0.5, p.y - h - bob), size)
-		draw_texture_rect(f.texture, rect, false)
-
-
-func _draw_volleys() -> void:
-	for v in sim.volleys:
-		var k := (sim.time - v.time) / 1.2
-		if k < 0.0 or k > 1.0:
-			continue
-		var from := to_screen(v.from)
-		var to := to_screen(v.to)
-		var dir := (to - from).normalized()
-		var side := Vector2(-dir.y, dir.x)
-		var length := maxf(1.0, from.distance_to(to))
-		var arc := minf(18.0 * SCALE, length * 0.25)
-		for i in v.count:
-			var spread := (hash01(i * 13 + int(v.time * 10.0)) - 0.5) * 10.0 * SCALE
-			var p := from.lerp(to, k) + side * spread * 0.1 + Vector2(0, -(1.5 * SCALE + sin(k * PI) * arc))
-			var slope := cos(k * PI) * arc * PI / length
-			var heading := (dir + Vector2(0, -slope)).normalized()
-			draw_line(p - heading * 0.6 * SCALE, p + heading * 0.6 * SCALE, MISSILE, 1.5)
+	_overlay.clear_surfaces()
+	if _ov_verts.is_empty():
+		return
+	_overlay.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _overlay_material)
+	for i in _ov_verts.size():
+		_overlay.surface_set_color(_ov_colors[i])
+		_overlay.surface_add_vertex(_ov_verts[i])
+	_overlay.surface_end()
 
 
 ## Drawn paths: the one being drawn now, and the remaining route of every player unit on the move.
@@ -189,8 +584,8 @@ func _draw_paths() -> void:
 	var preview := screen.path_preview
 	if preview.size() > 1:
 		var col := RUN_PATH if screen.preview_running else WALK_PATH
-		_polyline(preview, col, 3.5)
-		_marker(preview[preview.size() - 1], col)
+		_ribbon(preview, col, 1.1)
+		_ring(preview[preview.size() - 1], 2.0, col, 0.5)
 	for u in sim.player().units:
 		if not u.is_fighting() or u.order != BattleUnit.Order.MOVE_TO:
 			continue
@@ -200,36 +595,78 @@ func _draw_paths() -> void:
 			pts.append(u.move_point)
 		else:
 			pts.append_array(u.path)
-		_polyline(pts, col, 3.0 if u == screen.selected else 1.8)
-		_marker(u.move_point, col)
+		_ribbon(pts, Color(col, 0.9), 0.9 if u == screen.selected else 0.5)
+		_ring(u.move_point, 2.0, col, 0.45)
 
 
-func _polyline(points: Array[Vector2], col: Color, width: float) -> void:
-	var pts := PackedVector2Array()
-	for p in points:
-		pts.append(to_screen(p))
-	draw_polyline(pts, col, width, true)
+func _ring(center: Vector2, radius: float, col: Color, width: float) -> void:
+	var pts: Array[Vector2] = []
+	var segments := clampi(int(radius * 1.2), 24, 120)
+	for i in segments + 1:
+		var a := TAU * i / segments
+		pts.append(center + Vector2(cos(a), sin(a)) * radius)
+	_ribbon(pts, col, width)
 
 
-func _marker(p: Vector2, col: Color) -> void:
-	draw_arc(to_screen(p), 2.0 * SCALE, 0.0, TAU, 32, col, 2.0, true)
+## A flat band of the given width following a polyline over the ground.
+func _ribbon(points: Array, col: Color, width: float) -> void:
+	if points.size() < 2:
+		return
+	# Resample long segments so the band hugs hills instead of cutting through them.
+	var pts: Array[Vector2] = [points[0]]
+	for i in range(1, points.size()):
+		var a: Vector2 = points[i - 1]
+		var b: Vector2 = points[i]
+		var n := maxi(1, int(a.distance_to(b) / 2.5))
+		for k in range(1, n + 1):
+			pts.append(a.lerp(b, float(k) / n))
+	var half := width * 0.5
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var b := pts[i]
+		var d := b - a
+		if d.length_squared() < 0.0001:
+			continue
+		var side := Vector2(-d.y, d.x).normalized() * half
+		var a0 := ground(a - side, 0.35)
+		var a1 := ground(a + side, 0.35)
+		var b0 := ground(b - side, 0.35)
+		var b1 := ground(b + side, 0.35)
+		for v in [a0, a1, b1, a0, b1, b0]:
+			_ov_verts.append(v)
+			_ov_colors.append(col)
 
 
-func _draw_rings() -> void:
-	var g := sim.player().general
-	if sim.player().general_alive():
-		draw_arc(to_screen(g.position), BattleSimulation.COMMAND_RADIUS * SCALE, 0.0, TAU, 96, COMMAND_RING, 2.5, true)
-	var s := screen.selected
-	if s != null and s.is_active():
-		var r := maxf(s.half_width(), s.half_depth()) + 2.0
-		draw_arc(to_screen(s.position), r * SCALE, 0.0, TAU, 64, SELECTION, 2.5, true)
-
-
-func _draw_deploy_zone() -> void:
-	var top_left := to_screen(Vector2(-BattleSimulation.DEPLOY_HALF_WIDTH, -BattleSimulation.DEPLOY_FRONT))
-	var size := Vector2(BattleSimulation.DEPLOY_HALF_WIDTH * 2.0, BattleSimulation.DEPLOY_BACK - BattleSimulation.DEPLOY_FRONT) * SCALE
-	draw_rect(Rect2(top_left, size), DEPLOY_ZONE)
-	draw_rect(Rect2(top_left, size), Color(0.8, 0.95, 0.6, 0.8), false, 2.0)
+func _draw_volleys() -> void:
+	_volleys.clear_surfaces()
+	var started := false
+	for v in sim.volleys:
+		var k := (sim.time - v.time) / 1.2
+		if k < 0.0 or k > 1.0:
+			continue
+		if not v.shooter_seen and k < 0.55:
+			continue # arrows from a hidden shooter appear only as they come down
+		var from := ground(v.from, 1.5)
+		var to := ground(v.to, 1.0)
+		var flat := Vector3(to.x - from.x, 0.0, to.z - from.z)
+		var length := maxf(1.0, flat.length())
+		var dir := flat / length
+		var side := Vector3(-dir.z, 0.0, dir.x)
+		var arc := minf(18.0, length * 0.25)
+		if not started:
+			_volleys.surface_begin(Mesh.PRIMITIVE_LINES, _volley_material)
+			started = true
+		for i in v.count:
+			var spread := (hash01(i * 13 + int(v.time * 10.0)) - 0.5) * 6.0
+			var p := from.lerp(to, k) + side * spread + Vector3(0.0, sin(k * PI) * arc, 0.0)
+			var slope := cos(k * PI) * arc * PI / length
+			var heading := (dir + Vector3(0.0, slope, 0.0)).normalized()
+			_volleys.surface_set_color(MISSILE)
+			_volleys.surface_add_vertex(p - heading * 0.7)
+			_volleys.surface_set_color(MISSILE)
+			_volleys.surface_add_vertex(p + heading * 0.7)
+	if started:
+		_volleys.surface_end()
 
 
 static func hash01(n: int) -> float:
@@ -240,49 +677,3 @@ static func hash01(n: int) -> float:
 	x = (x * 0x846ca68b) & 0xFFFFFFFF
 	x ^= x >> 16
 	return (x & 0xFFFFFF) / float(0x1000000)
-
-
-## Grass, drawn once.
-class _Ground:
-	extends Node2D
-
-	func _draw() -> void:
-		var half := Vector2(BattleSimulation.FIELD_HALF_WIDTH + 60.0, BattleSimulation.FIELD_HALF_DEPTH + 60.0) * BattleView.SCALE
-		draw_rect(Rect2(-half, half * 2.0), BattleView.GROUND)
-		# A few darker patches so movement is easier to read.
-		for i in 400:
-			var p := Vector2((BattleView.hash01(i * 3 + 1) - 0.5) * half.x * 2.0, (BattleView.hash01(i * 7 + 2) - 0.5) * half.y * 2.0)
-			var r := (0.6 + BattleView.hash01(i * 11 + 5) * 2.2) * BattleView.SCALE
-			draw_set_transform(p, 0.0, Vector2(1.0, 0.6))
-			draw_circle(Vector2.ZERO, r, BattleView.GROUND_DARK)
-		draw_set_transform(Vector2.ZERO)
-		# Field edge
-		var field := Vector2(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH) * BattleView.SCALE
-		draw_rect(Rect2(-field, field * 2.0), Color(0.3, 0.36, 0.2, 0.6), false, 3.0)
-
-
-## The fallen, redrawn only when someone falls (canvas items keep their draw commands).
-class _FallenLayer:
-	extends Node2D
-	var _items: Array = [] # [texture, rect, rotation]
-	var _dirty := false
-
-	func add(f: BattleView.Formation, pos: Vector2, rnd: float) -> void:
-		if _items.size() >= BattleView.MAX_FALLEN:
-			return
-		var w := f.size.x * BattleView.SCALE
-		var h := f.size.y * BattleView.SCALE
-		_items.append([f.texture, BattleView.to_screen(pos), Vector2(w, h), (rnd - 0.5) * 0.8 + PI * 0.5])
-		_dirty = true
-
-	func _process(_delta: float) -> void:
-		if _dirty:
-			_dirty = false
-			queue_redraw()
-
-	func _draw() -> void:
-		for it in _items:
-			var size: Vector2 = it[2]
-			draw_set_transform(it[1], it[3], Vector2(1.0, 0.55))
-			draw_texture_rect(it[0], Rect2(-size * 0.5, size), false, Color(0.45, 0.42, 0.4))
-		draw_set_transform(Vector2.ZERO)

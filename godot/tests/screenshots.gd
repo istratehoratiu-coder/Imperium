@@ -54,19 +54,29 @@ func _process(_delta: float) -> bool:
 			b.set_speed(4.0)
 		299:
 			var b: BattleScreen = main.battle
-			b.camera.position = BattleView.to_screen(b.sim.player().units[0].position)
+			b.camera_distance = 160.0
+			b.focus_camera(b.sim.player().units[0].position)
 		300: _shot("07_battle_fight")
-		301: main.battle.camera.zoom = Vector2(2.5, 2.5)
+		301:
+			var b: BattleScreen = main.battle
+			b.camera_distance = 35.0
+			b.camera_yaw = 0.6
+			b.focus_camera(b.sim.player().units[0].position)
 		320: _shot("08_battle_zoom")
 		321:
 			var b: BattleScreen = main.battle
-			b.camera.zoom = Vector2.ONE
+			b.camera_distance = 340.0
+			b.camera_yaw = 0.0
+			b.focus_camera(Vector2.ZERO)
+		340: _shot("08b_battle_overview")
+		341:
+			var b: BattleScreen = main.battle
 			while not b.sim.is_over:
 				b.sim.tick(0.1)
-		340: _shot("09_battle_result")
-		341: main.battle.return_to_campaign()
-		360: _shot("10_campaign_after_battle")
-		361: return true
+		360: _shot("09_battle_result")
+		361: main.battle.return_to_campaign()
+		380: _shot("10_campaign_after_battle")
+		381: return true
 	return false
 
 
