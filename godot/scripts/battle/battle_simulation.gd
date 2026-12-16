@@ -1,0 +1,743 @@
+class_name BattleSimulation
+extends RefCounted
+## The battle rules. Runs in fixed steps; knows nothing about rendering or input.
+## Side 0 is always the player and deploys at the bottom (negative z), facing +z.
+
+# ---- tuning ----------------------------------------------------------------
+const FIELD_HALF_WIDTH := 110.0
+const FIELD_HALF_DEPTH := 90.0
+const DEPLOY_FRONT := 40.0 ## deployment zone: |z| between DEPLOY_FRONT and DEPLOY_BACK
+const DEPLOY_BACK := 82.0
+const DEPLOY_HALF_WIDTH := 100.0
+const COMMAND_RADIUS := 45.0
+const TIME_LIMIT := 900.0 ## seconds of battle; then the defender holds the field
+
+const SPEED_SCALE := 1.6
+const RANGE_SCALE := 4.0
+const MELEE_RATE := 0.6 ## damage per front-rank fighter per second, scaled by att/(att+def)
+const RANGED_RATE := 0.7 ## damage per shooter per volley
+const VOLLEY_COOLDOWN := 4.0
+const STARTING_AMMO := 12
+const CHARGE_DURATION := 3.0
+const ROUT_AT_STRENGTH := 0.12
+
+# Pace and stamina
+const MIN_STAMINA_TO_RUN := 15.0
+const RUN_MULTIPLIER := 1.7
+const CHARGE_DISTANCE := 30.0 ## attackers break into a run this close to their target
+const RUN_DRAIN := 3.2 ## stamina per second while running
+const MELEE_DRAIN := 1.2
+const WALK_RECOVERY := 0.4
+const REST_RECOVERY := 2.0
+
+const Order := BattleUnit.Order
+const Status := BattleUnit.Status
+
+
+## A volley of missiles in flight, for the renderer.
+class Volley:
+	var from: Vector2
+	var to: Vector2
+	var time: float
+	var count: int
+
+
+var sides: Array[BattleSide] = []
+var units: Array[BattleUnit] = []
+var volleys: Array[Volley] = []
+var log: Array[String] = []
+var location: String
+var time := 0.0
+var is_over := false
+var winner: BattleSide
+var player_retreated := false
+var rng := RandomNumberGenerator.new()
+
+var _enemy_ai: BattleAI
+var _next_id := 1
+
+
+func player() -> BattleSide:
+	return sides[0]
+
+
+func enemy() -> BattleSide:
+	return sides[1]
+
+
+func _init(request: BattleTypes.Request) -> void:
+	location = request.location
+	rng.randomize()
+
+	# Player always side 0 (bottom). If neither side is the player (shouldn't happen), the attacker takes that slot.
+	var attacker_is_player := request.attacker.is_player or not request.defender.is_player
+	var bottom := request.attacker if attacker_is_player else request.defender
+	var top := request.defender if attacker_is_player else request.attacker
+
+	sides.append(_create_side(0, bottom, attacker_is_player, Vector2(0, 1), -FIELD_HALF_DEPTH - 5.0))
+	sides.append(_create_side(1, top, not attacker_is_player, Vector2(0, -1), FIELD_HALF_DEPTH + 5.0))
+
+	if request.defender_home_bonus:
+		for s in sides:
+			if not s.is_attacker:
+				s.defense_multiplier = 1.1
+
+	for s in sides:
+		_auto_deploy(s)
+	_enemy_ai = BattleAI.new(self, enemy())
+	_enemy_ai.assign_initial_orders()
+	for u in player().units:
+		u.order = default_order(u, player().is_attacker)
+
+
+func _create_side(index: int, r: BattleTypes.SideRequest, attacker: bool, fwd: Vector2, edge: float) -> BattleSide:
+	var side := BattleSide.new()
+	side.index = index
+	side.name = CampaignState.owner_name(r.faction)
+	side.color = CampaignState.owner_color(r.faction)
+	side.is_player = index == 0
+	side.is_attacker = attacker
+	side.forward = fwd
+	side.edge_z = edge
+	for source in r.units:
+		if source != null and source.men > 0:
+			_add_unit(side, _create_unit(side, source))
+	side.general = _create_general(side, r.general_name)
+	_add_unit(side, side.general)
+	return side
+
+
+func _add_unit(side: BattleSide, unit: BattleUnit) -> void:
+	side.units.append(unit)
+	units.append(unit)
+
+
+func _create_unit(side: BattleSide, source: UnitState) -> BattleUnit:
+	var d := source.definition
+	var u := BattleUnit.new()
+	u.id = _next_id
+	_next_id += 1
+	u.side = side
+	u.source = source
+	u.definition = d
+	u.name = d.display_name
+	u.unit_class = d.unit_class
+	u.max_men = d.men
+	u.start_men = source.men
+	u.men = source.men
+	u.health_per_man = d.health_per_man
+	u.attack = d.attack
+	u.defense = d.defense
+	u.base_morale = d.morale
+	u.morale = d.morale
+	u.speed = d.speed * SPEED_SCALE
+	u.missile_range = d.missile_range * RANGE_SCALE
+	u.ammo = STARTING_AMMO if d.missile_range > 0.0 else 0
+	u.forward = side.forward
+	_set_formation(u)
+	return u
+
+
+func _create_general(side: BattleSide, general_name: String) -> BattleUnit:
+	var u := BattleUnit.new()
+	u.id = _next_id
+	_next_id += 1
+	u.side = side
+	u.is_general = true
+	u.name = "General" if general_name.is_empty() else general_name
+	u.unit_class = UnitDef.UnitClass.CAVALRY
+	u.max_men = 30
+	u.start_men = 30
+	u.men = 30
+	u.health_per_man = 16.0
+	u.attack = 14
+	u.defense = 14
+	u.base_morale = 95
+	u.morale = 95
+	u.speed = 4.5 * SPEED_SCALE
+	u.missile_range = 0.0
+	u.forward = side.forward
+	u.order = Order.HOLD
+	_set_formation(u)
+	return u
+
+
+static func _set_formation(u: BattleUnit) -> void:
+	if u.is_cavalry():
+		u.spacing = 2.0
+		u.files = clampi(roundi(sqrt(u.max_men * 2.5)), 6, 16)
+	else:
+		u.spacing = 1.1
+		u.files = clampi(roundi(sqrt(u.max_men * 3.0)), 8, 26)
+
+
+# ------------------------------------------------------------------ deployment
+
+static func side_sign(side: BattleSide) -> float:
+	return -1.0 if side.index == 0 else 1.0
+
+
+## Default layout: missile troops in front, infantry in one or two lines, cavalry on the wings, general behind.
+func _auto_deploy(side: BattleSide) -> void:
+	var s := side_sign(side)
+	var missile: Array[BattleUnit] = []
+	var cavalry: Array[BattleUnit] = []
+	var infantry: Array[BattleUnit] = []
+	for u in side.units:
+		if u.is_general:
+			continue
+		if u.unit_class == UnitDef.UnitClass.MISSILE:
+			missile.append(u)
+		elif u.unit_class == UnitDef.UnitClass.CAVALRY:
+			cavalry.append(u)
+		else:
+			infantry.append(u)
+	# Light troops in front of the heavy ones; stable sort keeps the army order otherwise.
+	var light := infantry.filter(func(u: BattleUnit) -> bool: return u.unit_class != UnitDef.UnitClass.HEAVY_INFANTRY)
+	var heavy := infantry.filter(func(u: BattleUnit) -> bool: return u.unit_class == UnitDef.UnitClass.HEAVY_INFANTRY)
+	infantry.assign(light + heavy)
+
+	# Split infantry into two lines if one would be too wide.
+	var line1: Array[BattleUnit] = []
+	var line2: Array[BattleUnit] = []
+	var width := 0.0
+	for u in infantry:
+		var w := u.half_width() * 2.0 + 4.0
+		if width + w > 150.0:
+			line2.append(u)
+		else:
+			line1.append(u)
+			width += w
+
+	_place_line(missile, s * (DEPLOY_FRONT + 4.0))
+	var line1_z := s * (DEPLOY_FRONT + 16.0)
+	var line1_width := _place_line(line1, line1_z)
+	_place_line(line2, s * (DEPLOY_FRONT + 30.0))
+
+	# Cavalry alternates left and right wings beside the main line.
+	var left := -line1_width * 0.5 - 6.0
+	var right := line1_width * 0.5 + 6.0
+	for i in cavalry.size():
+		var u := cavalry[i]
+		if i % 2 == 0:
+			u.position = Vector2(maxf(-DEPLOY_HALF_WIDTH + u.half_width(), left - u.half_width()), line1_z)
+			left -= u.half_width() * 2.0 + 4.0
+		else:
+			u.position = Vector2(minf(DEPLOY_HALF_WIDTH - u.half_width(), right + u.half_width()), line1_z)
+			right += u.half_width() * 2.0 + 4.0
+
+	side.general.position = Vector2(0.0, s * (DEPLOY_BACK - 8.0))
+	for u in side.units:
+		u.position = clamp_to_deploy_zone(side, u, u.position)
+		u.move_point = u.position
+
+
+static func _place_line(line: Array[BattleUnit], z: float) -> float:
+	const GAP := 4.0
+	var total := GAP * maxi(0, line.size() - 1)
+	for u in line:
+		total += u.half_width() * 2.0
+	var x := -total * 0.5
+	for u in line:
+		u.position = Vector2(x + u.half_width(), z)
+		x += u.half_width() * 2.0 + GAP
+	return total
+
+
+static func clamp_to_deploy_zone(side: BattleSide, u: BattleUnit, p: Vector2) -> Vector2:
+	var s := side_sign(side)
+	var z_min := minf(s * DEPLOY_FRONT, s * DEPLOY_BACK) + u.half_depth()
+	var z_max := maxf(s * DEPLOY_FRONT, s * DEPLOY_BACK) - u.half_depth()
+	return Vector2(
+		clampf(p.x, -DEPLOY_HALF_WIDTH + u.half_width(), DEPLOY_HALF_WIDTH - u.half_width()),
+		clampf(p.y, z_min, z_max))
+
+
+static func default_order(u: BattleUnit, attacker: bool) -> BattleUnit.Order:
+	if u.is_general:
+		return Order.HOLD
+	if u.unit_class == UnitDef.UnitClass.MISSILE:
+		return Order.SKIRMISH
+	if u.unit_class == UnitDef.UnitClass.CAVALRY:
+		return Order.FLANK
+	return Order.ATTACK if attacker else Order.HOLD
+
+
+# ------------------------------------------------------------------ commands
+
+## Can the player give this unit a new order right now? (Always true for the general while he lives.)
+func is_commandable(u: BattleUnit) -> bool:
+	return u != null and u.side == player() and u.is_fighting() and player().general_alive() \
+		and (u.is_general or u.in_command_range)
+
+
+func set_order(u: BattleUnit, order: BattleUnit.Order, target: BattleUnit = null) -> void:
+	u.order = order
+	u.order_target = target
+	u.path.clear()
+	u.flank_done = false
+	u.flank_sign = 0
+	u.flank_target = null
+	if order == Order.HOLD:
+		u.move_point = u.position
+
+
+func move_to(u: BattleUnit, point: Vector2) -> void:
+	set_order(u, Order.MOVE_TO)
+	u.move_point = clamp_to_field(point)
+
+
+## Move along a drawn path (at least one point). The unit holds at the last point.
+func move_along(u: BattleUnit, points: Array[Vector2]) -> void:
+	set_order(u, Order.MOVE_TO)
+	for p in points:
+		u.path.append(clamp_to_field(p))
+	u.move_point = u.path[u.path.size() - 1]
+
+
+## The player gives up: every unit routs and the battle ends as a defeat.
+func retreat() -> void:
+	if is_over:
+		return
+	for u in player().units:
+		if u.is_fighting():
+			u.status = Status.ROUTING
+	player_retreated = true
+	_end(enemy())
+
+
+# ------------------------------------------------------------------ simulation step
+
+func tick(dt: float) -> void:
+	if is_over:
+		return
+	time += dt
+
+	_update_command_ranges()
+	_enemy_ai.update(dt)
+
+	for u in units:
+		if u.is_active():
+			_update_unit(u, dt)
+	for u in units:
+		if u.is_fighting() and u.melee_opponent != null:
+			_apply_melee(u, dt)
+	for u in units:
+		if u.is_fighting():
+			_update_shooting(u, dt)
+
+	_update_morale(dt)
+	_separate(dt)
+	volleys.assign(volleys.filter(func(v: Volley) -> bool: return time - v.time <= 2.0))
+
+	if player().defeated():
+		_end(enemy())
+	elif enemy().defeated():
+		_end(player())
+	elif time >= TIME_LIMIT:
+		_end(sides[0] if not sides[0].is_attacker else sides[1])
+
+
+func _end(w: BattleSide) -> void:
+	is_over = true
+	winner = w
+
+
+func _update_command_ranges() -> void:
+	for u in units:
+		var g := u.side.general
+		var alive := u.side.general_alive()
+		u.near_general = alive and not u.is_general and u.position.distance_to(g.position) <= COMMAND_RADIUS
+		u.in_command_range = alive if u.is_general else u.near_general
+
+
+func _update_unit(u: BattleUnit, dt: float) -> void:
+	u.charge_time = maxf(0.0, u.charge_time - dt)
+	u.recent_movement *= exp(-dt)
+
+	if u.status == Status.ROUTING:
+		var flee := Vector2(u.position.x, u.side.edge_z)
+		u.is_running_now = true # panic: runs regardless of fatigue
+		_step(u, flee, dt, RUN_MULTIPLIER * 0.9, true)
+		_update_stamina(u, dt, true)
+		if absf(u.position.y) >= FIELD_HALF_DEPTH:
+			u.status = Status.FLED
+		return
+
+	# Keep fighting the current opponent while still in contact; otherwise look for a new one.
+	if u.melee_opponent != null and (not u.melee_opponent.is_fighting() or not overlaps(u, u.melee_opponent, 1.5)):
+		u.melee_opponent = null
+	if u.melee_opponent == null:
+		var contact := _find_contact(u)
+		if contact != null:
+			_enter_melee(u, contact)
+	if u.melee_opponent != null:
+		u.status = Status.MELEE
+		u.is_running_now = false
+		u.stamina = maxf(0.0, u.stamina - MELEE_DRAIN * dt)
+		_face(u, u.melee_opponent.position - u.position, dt)
+		return
+
+	var has_destination := false
+	var destination := Vector2.ZERO
+	var speed_factor := 1.0
+	var charge := false # close enough to the target to break into a run
+	var face_movement := true
+	var face_target: BattleUnit = null
+
+	match u.order:
+		Order.ATTACK:
+			var t := _valid_target(u.order_target)
+			if t == null:
+				t = nearest_enemy(u)
+			if t != null:
+				var dist := u.position.distance_to(t.position)
+				if u.can_shoot() and dist <= u.missile_range * 0.85:
+					face_target = t
+				else:
+					has_destination = true
+					destination = t.position
+					charge = dist < CHARGE_DISTANCE + t.half_depth()
+		Order.FLANK:
+			var t := _valid_target(u.order_target)
+			if t == null:
+				t = nearest_enemy(u)
+			if t != null:
+				if t != u.flank_target:
+					u.flank_target = t
+					u.flank_done = false
+					u.flank_sign = 0
+				if not u.flank_done:
+					if u.flank_sign == 0:
+						u.flank_sign = 1 if (u.position - t.position).dot(t.right()) >= 0.0 else -1
+					var flank_point := t.position + t.right() * (u.flank_sign * (t.half_width() + u.half_width() + 14.0)) \
+						- t.forward * (t.half_depth() + 6.0)
+					flank_point = clamp_to_field(flank_point)
+					if u.position.distance_to(flank_point) < 6.0 \
+							or (t.status == Status.MELEE and u.position.distance_to(t.position) < 30.0):
+						u.flank_done = true
+					else:
+						has_destination = true
+						destination = flank_point
+				if u.flank_done:
+					has_destination = true
+					destination = t.position
+					charge = u.position.distance_to(t.position) < CHARGE_DISTANCE + t.half_depth()
+		Order.SKIRMISH:
+			var e := nearest_enemy(u)
+			if e != null:
+				var d := u.position.distance_to(e.position)
+				var shooter := u.can_shoot()
+				var too_close := u.missile_range * 0.55 if shooter else 30.0
+				var too_far := u.missile_range * 0.9 if shooter else 45.0
+				if d < too_close:
+					# Fall back, facing the enemy, towards our own side.
+					var away := (u.position - e.position).normalized() + Vector2(0.0, side_sign(u.side)) * 0.5
+					has_destination = true
+					destination = clamp_to_field(u.position + away.normalized() * 10.0)
+					charge = true # skirmishers run to keep their distance
+					face_movement = false
+					face_target = e
+				elif d > too_far:
+					has_destination = true
+					destination = e.position
+				else:
+					face_target = e
+		Order.MOVE_TO:
+			while u.path.size() > 1 and u.position.distance_to(u.path[0]) < 2.0:
+				u.path.remove_at(0)
+			if u.position.distance_to(u.move_point) < 1.5:
+				u.order = Order.HOLD
+				u.path.clear()
+			else:
+				has_destination = true
+				destination = u.path[0] if not u.path.is_empty() else u.move_point
+		Order.HOLD:
+			if u.position.distance_to(u.move_point) > 2.0:
+				has_destination = true
+				destination = u.move_point
+			else:
+				face_target = nearest_enemy(u, 70.0)
+
+	if has_destination:
+		# Run when ordered to, or for the final charge; never when exhausted.
+		u.is_running_now = (u.running or charge) and u.can_run()
+		if u.is_running_now:
+			speed_factor *= RUN_MULTIPLIER
+		elif u.stamina < 30.0:
+			speed_factor *= 0.85
+		if not face_movement and face_target != null:
+			_face(u, face_target.position - u.position, dt)
+		_step(u, destination, dt, speed_factor, face_movement)
+		u.status = Status.MOVING
+		_update_stamina(u, dt, true)
+	else:
+		u.is_running_now = false
+		if face_target != null:
+			_face(u, face_target.position - u.position, dt)
+		u.status = Status.READY
+		_update_stamina(u, dt, false)
+
+
+func _update_stamina(u: BattleUnit, dt: float, moved: bool) -> void:
+	var change := -RUN_DRAIN if u.is_running_now else (WALK_RECOVERY if moved else REST_RECOVERY)
+	u.stamina = clampf(u.stamina + change * dt, 0.0, 100.0)
+
+
+func _step(u: BattleUnit, destination: Vector2, dt: float, speed_factor: float, face_movement: bool) -> void:
+	var delta := destination - u.position
+	var dist := delta.length()
+	if dist < 0.05:
+		return
+	var step := minf(dist, u.speed * speed_factor * dt)
+	u.position = clamp_to_field(u.position + delta / dist * step)
+	u.recent_movement += step
+	if face_movement:
+		_face(u, delta, dt)
+
+
+static func _face(u: BattleUnit, direction: Vector2, dt: float) -> void:
+	if direction.length_squared() < 0.001:
+		return
+	var max_turn := deg_to_rad(120.0) * dt
+	var angle := u.forward.angle_to(direction.normalized())
+	u.forward = u.forward.rotated(clampf(angle, -max_turn, max_turn)).normalized()
+
+
+func _enter_melee(u: BattleUnit, e: BattleUnit) -> void:
+	u.melee_opponent = e
+	if u.is_running_now:
+		u.charge_time = CHARGE_DURATION # came in running: charge bonus
+	if e.melee_opponent == null:
+		e.melee_opponent = u
+
+
+func _find_contact(u: BattleUnit) -> BattleUnit:
+	var best: BattleUnit = null
+	var best_dist := INF
+	for e in units:
+		if e.side == u.side or not e.is_fighting():
+			continue
+		if not overlaps(u, e, 0.8):
+			continue
+		var d := u.position.distance_squared_to(e.position)
+		if d < best_dist:
+			best_dist = d
+			best = e
+	return best
+
+
+# ------------------------------------------------------------------ combat
+
+func _apply_melee(a: BattleUnit, dt: float) -> void:
+	var o := a.melee_opponent
+	var fighters := mini(a.men, a.files * (1 if a.is_cavalry() else 2))
+	var charge := (10.0 if a.is_cavalry() else 4.0) if a.charge_time > 0.0 else 0.0
+	var att := (a.attack + a.bonus_against(o) + charge) * a.fatigue_factor()
+	var def := o.defense * o.side.defense_multiplier * o.fatigue_factor() \
+		* (1.2 if o.order == Order.HOLD and o.recent_movement < 1.0 else 1.0)
+
+	# Hits on the flank or rear hurt more and shake morale.
+	var dir_from_target := (a.position - o.position).normalized()
+	var facing := o.forward.dot(dir_from_target)
+	var angle := 1.0 if facing > 0.5 else (1.6 if facing > -0.5 else 2.2)
+
+	_damage(o, fighters * MELEE_RATE * att / (att + def) * angle * dt)
+	if angle > 1.0:
+		o.morale -= (6.0 if angle > 2.0 else 3.0) * dt
+
+
+func _update_shooting(u: BattleUnit, dt: float) -> void:
+	if not u.can_shoot() or u.melee_opponent != null:
+		return
+	u.fire_cooldown -= dt
+	if u.fire_cooldown > 0.0:
+		return
+
+	var target := _valid_target(u.order_target)
+	if target == null or u.position.distance_to(target.position) > u.missile_range or _engaged_with_friend(target, u.side):
+		target = nearest_enemy(u, u.missile_range, true)
+	if target == null:
+		return
+
+	u.fire_cooldown = VOLLEY_COOLDOWN
+	u.ammo -= 1
+	var att := u.attack + u.bonus_against(target)
+	var def := target.defense * 0.6 * target.side.defense_multiplier
+	_damage(target, u.men * RANGED_RATE * att / (att + def))
+	var v := Volley.new()
+	v.from = u.position
+	v.to = target.position
+	v.time = time
+	v.count = clampi(u.men / 6, 4, 20)
+	volleys.append(v)
+
+
+func _engaged_with_friend(e: BattleUnit, friends: BattleSide) -> bool:
+	return e.melee_opponent != null and e.melee_opponent.side == friends
+
+
+func _damage(u: BattleUnit, hp: float) -> void:
+	u.last_hit_time = time
+	u.damage_taken += hp
+	var kills := floori(u.damage_taken / u.health_per_man)
+	if kills <= 0:
+		return
+	kills = mini(kills, u.men)
+	u.men -= kills
+	u.damage_taken -= kills * u.health_per_man
+	u.morale -= kills / float(u.max_men) * 100.0 * 0.9 * (0.75 if u.near_general else 1.0)
+
+	if u.men <= 0:
+		u.men = 0
+		u.status = Status.DEAD
+		_disengage(u)
+		if u.is_general:
+			_on_general_died(u.side)
+
+
+func _on_general_died(side: BattleSide) -> void:
+	side.general_died = true
+	log.append("Generalul %s a căzut!" % side.general.name)
+	for u in side.units:
+		u.morale -= 25.0
+
+
+func _update_morale(dt: float) -> void:
+	for u in units:
+		if not u.is_fighting():
+			continue
+		var calm := u.melee_opponent == null and time - u.last_hit_time > 4.0
+		if calm:
+			var cap := u.base_morale + (10.0 if u.near_general else 0.0)
+			u.morale = minf(cap, u.morale + (1.0 + (1.5 if u.near_general else 0.0)) * dt)
+		if u.morale <= 0.0 or u.men <= u.max_men * ROUT_AT_STRENGTH:
+			_rout(u)
+
+
+func _rout(u: BattleUnit) -> void:
+	u.status = Status.ROUTING
+	u.morale = 0.0
+	_disengage(u)
+	if u.is_general:
+		log.append("Generalul %s fuge de pe câmp!" % u.name)
+	# Panic spreads to friends nearby.
+	for f in u.side.units:
+		if f != u and f.is_fighting() and f.position.distance_to(u.position) < 45.0:
+			f.morale -= 8.0
+
+
+func _disengage(u: BattleUnit) -> void:
+	u.melee_opponent = null
+	for other in units:
+		if other.melee_opponent == u:
+			other.melee_opponent = null
+
+
+## Gently pushes apart friendly units that overlap, so formations don't merge.
+func _separate(dt: float) -> void:
+	for i in units.size():
+		var a := units[i]
+		if not a.is_fighting():
+			continue
+		for j in range(i + 1, units.size()):
+			var b := units[j]
+			if not b.is_fighting() or a.side != b.side or not overlaps(a, b, 0.0):
+				continue
+			var push := a.position - b.position
+			if push.length_squared() < 0.01:
+				push = Vector2.RIGHT
+			push = push.normalized() * 3.0 * dt
+			if a.melee_opponent == null:
+				a.position += push
+			if b.melee_opponent == null:
+				b.position -= push
+
+
+# ------------------------------------------------------------------ queries
+
+func _valid_target(t: BattleUnit) -> BattleUnit:
+	return t if t != null and t.is_fighting() else null
+
+
+func nearest_enemy(u: BattleUnit, max_distance := INF, skip_engaged := false) -> BattleUnit:
+	var best: BattleUnit = null
+	var best_dist := max_distance * max_distance
+	for e in units:
+		if e.side == u.side or not e.is_fighting():
+			continue
+		if skip_engaged and _engaged_with_friend(e, u.side):
+			continue
+		var d := u.position.distance_squared_to(e.position)
+		if d < best_dist:
+			best_dist = d
+			best = e
+	return best
+
+
+## Unit whose formation contains the point (with some margin), closest first.
+func unit_at(point: Vector2, margin := 1.5) -> BattleUnit:
+	var best: BattleUnit = null
+	var best_dist := INF
+	for u in units:
+		if not u.is_active():
+			continue
+		var local := point - u.position
+		var x := local.dot(u.right())
+		var z := local.dot(u.forward)
+		if absf(x) > u.half_width() + margin or absf(z) > u.half_depth() + margin:
+			continue
+		var d := local.length_squared()
+		if d < best_dist:
+			best_dist = d
+			best = u
+	return best
+
+
+## Do the two formations (as oriented rectangles grown by margin) overlap? Separating-axis test.
+static func overlaps(a: BattleUnit, b: BattleUnit, margin: float) -> bool:
+	var d := b.position - a.position
+	return not _separated(a, b, d, a.right(), margin) and not _separated(a, b, d, a.forward, margin) \
+		and not _separated(a, b, d, b.right(), margin) and not _separated(a, b, d, b.forward, margin)
+
+
+static func _separated(a: BattleUnit, b: BattleUnit, d: Vector2, axis: Vector2, margin: float) -> bool:
+	return absf(d.dot(axis)) > _extent(a, axis) + _extent(b, axis) + margin
+
+
+static func _extent(u: BattleUnit, axis: Vector2) -> float:
+	return absf(u.right().dot(axis)) * u.half_width() + absf(u.forward.dot(axis)) * u.half_depth()
+
+
+static func clamp_to_field(p: Vector2) -> Vector2:
+	return Vector2(clampf(p.x, -FIELD_HALF_WIDTH, FIELD_HALF_WIDTH),
+		clampf(p.y, -FIELD_HALF_DEPTH - 10.0, FIELD_HALF_DEPTH + 10.0))
+
+
+# ------------------------------------------------------------------ result
+
+## Breaks the unit <-> side references so the battle can be freed (RefCounted cycles don't free themselves).
+func dispose() -> void:
+	for u in units:
+		u.side = null
+		u.melee_opponent = null
+		u.order_target = null
+		u.flank_target = null
+	for s in sides:
+		s.units.clear()
+		s.general = null
+	_enemy_ai = null
+
+func build_outcome() -> BattleTypes.Outcome:
+	var attacker := sides[0] if sides[0].is_attacker else sides[1]
+	var outcome := BattleTypes.Outcome.new()
+	outcome.attacker_won = winner == attacker
+	outcome.player_retreated = player_retreated
+	for u in units:
+		if u.source == null:
+			continue
+		var men := 0 if u.status == Status.DEAD else u.men
+		if player_retreated and u.side == player():
+			men = roundi(men * 0.9) # cost of breaking off
+		outcome.survivors[u.source] = men
+	return outcome
