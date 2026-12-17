@@ -116,7 +116,7 @@ func _draw_unit(u: BattleUnit, k: float) -> void:
 	draw_colored_polygon(pts, col)
 	var edge := pts.duplicate()
 	edge.append(pts[0])
-	var selected := screen.selected == u
+	var selected := screen.is_selected(u)
 	draw_polyline(edge, BattleView.SELECTION if selected else Color(0, 0, 0, 0.8), 1.5 if selected else 1.0)
 	if u.is_general:
 		draw_circle(c, 2.5, BattleHUD.GENERAL_COLOR)

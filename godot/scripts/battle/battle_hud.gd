@@ -175,7 +175,7 @@ func _build() -> void:
 	_unit_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_unit_bar)
 
-	var help := UiKit.label("Click: selectează · click dreapta pe inamic: atacă · click dreapta pe teren: mergi acolo · trage cu dreapta: desenează drumul · dublu-click / R: fugă · G: general   ·   " +
+	var help := UiKit.label("Click / trage cu stânga: selectează (Shift adaugă) · click dreapta pe inamic: atacă · pe teren: mergi acolo · trage cu dreapta din unitate: drum · din teren: poziție și orientare · dublu-click / R: fugă · G: general   ·   " +
 		"WASD / marginea ecranului / trage cu dreapta fără unitate: cameră · Q/E sau rotița apăsată: rotește · rotiță: zoom · click pe hartă: mută camera   ·   1/2/3: viteză", "Muted")
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	help.offset_top = -26
@@ -310,7 +310,10 @@ func _build_cards() -> void:
 		var unit := u
 		card.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				screen.select(unit))
+				if (ev as InputEventMouseButton).shift_pressed:
+					screen.toggle_selected(unit)
+				else:
+					screen.select(unit))
 		_unit_bar.add_child(card)
 		_cards[u] = {"card": card, "info": info, "men": men, "morale": morale, "stamina": stamina, "cohesion": cohesion, "state": state}
 	_update_cards()
@@ -326,7 +329,7 @@ func _update_cards() -> void:
 		(c.cohesion as ProgressBar).value = u.cohesion
 		(c.state as Label).text = status_text(u) + ("\n" + cohesion_label(u) if u.is_active() else "")
 		var card: PanelContainer = c.card
-		card.add_theme_stylebox_override("panel", UiKit.card_style(screen.selected == u))
+		card.add_theme_stylebox_override("panel", UiKit.card_style(screen.is_selected(u)))
 		var out := u.is_fighting() and screen.phase == BattleScreen.Phase.FIGHT and not sim.is_commandable(u)
 		card.modulate = Color(1, 1, 1, 0.4) if not u.is_fighting() else Color(1, 1, 1, 0.7) if out else Color.WHITE
 
@@ -381,6 +384,8 @@ func _refresh_order_panel() -> void:
 	if not show:
 		return
 	_order_title.text = "General %s" % u.name if u.is_general else u.name
+	if screen.selection.size() > 1:
+		_order_title.text += "  (+%d unități)" % (screen.selection.size() - 1)
 	var cls := "Garda generalului" if u.is_general else UnitDef.class_name_ro(u.unit_class)
 	_order_status.text = "%s  ·  %d oameni  ·  moral %d  ·  %s%s\nStamina %d (%s)  ·  Coeziune %d: %s (disciplină %d)" % [
 		cls, u.men, roundi(maxf(0.0, u.morale)), status_text(u),
@@ -389,13 +394,13 @@ func _refresh_order_panel() -> void:
 
 	var can := screen.can_command(u)
 	if u.is_general:
-		_order_command.text = "Click dreapta pe un inamic: atacă-l · pe teren: mergi acolo · trage cu dreapta: desenează drumul. Unitățile din cercul galben au moral mai bun."
+		_order_command.text = "Click dreapta pe un inamic: atacă-l · pe teren: mergi acolo · trage cu dreapta din unitate: drum · din teren: poziție și orientare. Unitățile din cercul galben au moral mai bun."
 	elif screen.phase == BattleScreen.Phase.DEPLOY:
 		_order_command.text = "Alege ordinul cu care pornește unitatea în bătălie (altfel așteaptă pe loc). Click dreapta pe teren o mută acolo."
 	elif can:
 		var morale_note := "În raza generalului: moral mai bun." if u.near_general else \
 			("Generalul a căzut." if not sim.player().general_alive() else "Departe de general: fără bonus de moral.")
-		_order_command.text = morale_note + " Click dreapta pe inamic = atac · pe teren = mergi acolo · trage cu dreapta = drum · dublu-click = fugă."
+		_order_command.text = morale_note + " Click dreapta pe inamic = atac · pe teren = mergi acolo · trage cu dreapta din unitate = drum · din teren = poziție și orientare · dublu-click = fugă."
 	else:
 		_order_command.text = "Unitatea nu mai luptă."
 
@@ -492,6 +497,10 @@ class _TagLayer:
 	var hud: BattleHUD
 
 	func _draw() -> void:
+		var box := hud.screen.box_rect
+		if box.has_area():
+			draw_rect(box, Color(BattleView.SELECTION, 0.12))
+			draw_rect(box, Color(BattleView.SELECTION, 0.9), false, 1.0)
 		var sim := hud.sim
 		var screen := hud.screen
 		var camera := screen.camera
@@ -511,7 +520,7 @@ class _TagLayer:
 			var w := maxf(70.0, text_w + 10.0)
 			var top_left := p - Vector2(w * 0.5, 34)
 			var border := BattleHUD.GENERAL_COLOR if u.is_general else u.side.color
-			var selected := screen.selected == u
+			var selected := screen.is_selected(u)
 			var out := u.side == sim.player() and screen.phase == BattleScreen.Phase.FIGHT and not sim.is_commandable(u)
 			var alpha := 0.55 if out else 1.0
 			draw_rect(Rect2(top_left, Vector2(w, 30)), Color(0.09, 0.07, 0.05, 0.75 * alpha))

@@ -1118,10 +1118,11 @@ func _draw_overlays() -> void:
 	var g := sim.player().general
 	if sim.player().general_alive():
 		_ring(g.position, BattleSimulation.COMMAND_RADIUS, COMMAND_RING, 0.7)
-	var s := screen.selected
-	if s != null and s.is_active() and sim.can_see(sim.player(), s):
-		_ring(s.position, maxf(s.half_width(), s.half_depth()) + 2.0, SELECTION, 0.6)
+	for s in screen.selection:
+		if s.is_active() and sim.can_see(sim.player(), s):
+			_ring(s.position, maxf(s.half_width(), s.half_depth()) + 2.0, SELECTION, 0.6)
 	_draw_paths()
+	_draw_placement()
 
 	_overlay.clear_surfaces()
 	if _ov_verts.is_empty():
@@ -1149,8 +1150,24 @@ func _draw_paths() -> void:
 			pts.append(u.move_point)
 		else:
 			pts.append_array(u.path)
-		_ribbon(pts, Color(col, 0.9), 0.9 if u == screen.selected else 0.5)
+		_ribbon(pts, Color(col, 0.9), 0.9 if screen.is_selected(u) else 0.5)
 		_ring(u.move_point, 2.0, col, 0.45)
+
+
+## While the player drags out a position: each unit's footprint where it will stand, with an arrow the way it faces.
+func _draw_placement() -> void:
+	for entry: Array in screen.placement_preview:
+		var u: BattleUnit = entry[0]
+		var p: Vector2 = entry[1]
+		var f: Vector2 = entry[2]
+		var r := Vector2(f.y, -f.x)
+		var hw := u.half_width()
+		var hd := u.half_depth()
+		var corners := [p - r * hw + f * hd, p + r * hw + f * hd, p + r * hw - f * hd, p - r * hw - f * hd]
+		_ribbon([corners[0], corners[1], corners[2], corners[3], corners[0]], SELECTION, 0.5)
+		var tip := p + f * (hd + 4.0)
+		_ribbon([p + f * hd, tip], SELECTION, 0.6)
+		_ribbon([tip - f * 1.6 + r * 1.2, tip, tip - f * 1.6 - r * 1.2], SELECTION, 0.6)
 
 
 func _ring(center: Vector2, radius: float, col: Color, width: float) -> void:
