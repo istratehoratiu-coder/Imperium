@@ -334,12 +334,22 @@ func _refresh_province_panel(p: ProvinceState) -> void:
 	if p.buildings.is_empty():
 		c.add_child(UiKit.label("— niciuna —", "Muted"))
 	for b in p.buildings:
-		c.add_child(UiKit.label("• %s%s" % [b.display_name, _describe_effects(b)], "", true))
+		var brow := UiKit.hbox(8)
+		brow.add_child(UiIcons.framed(UiIcons.building(b), 28))
+		var bl := UiKit.label("%s%s" % [b.display_name, _describe_effects(b)], "", true)
+		bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		brow.add_child(bl)
+		c.add_child(brow)
 
 	if p.under_construction != null:
 		var row := UiKit.hbox()
+		var site := UiIcons.framed(UiIcons.building(p.under_construction), 28)
+		site.modulate = Color(1, 1, 1, 0.6)
+		row.add_child(site)
 		var l := UiKit.label("În construcție: %s — %s" % [p.under_construction.display_name, _turns(p.construction_turns_left)], "", true)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(l)
 		if mine:
 			row.add_child(UiKit.button("Anulează", func() -> void: manager.cancel_construction(p), "SecondaryButton"))
@@ -351,8 +361,10 @@ func _refresh_province_panel(p: ProvinceState) -> void:
 		for i in p.recruit_queue.size():
 			var index := i
 			var row := UiKit.hbox()
-			var l := UiKit.label("• %s" % p.recruit_queue[i].display_name)
+			row.add_child(UiIcons.framed(UiIcons.unit(p.recruit_queue[i], p.owner), 28, CampaignState.owner_color(p.owner)))
+			var l := UiKit.label(p.recruit_queue[i].display_name)
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(l)
 			row.add_child(UiKit.button("Anulează", func() -> void: manager.cancel_recruit(p, index), "SecondaryButton"))
 			c.add_child(row)
@@ -430,8 +442,8 @@ func _refresh_action_panel(p: ProvinceState) -> void:
 			var stats := "%s%s" % [_turns(b.build_turns), _describe_effects(b)]
 			if b.requires != null:
 				stats += "  ·  înlocuiește %s" % b.requires.display_name
-			_action_list.add_child(_make_card(b.display_name, "%s aur" % UiKit.n0(b.cost), b.description, stats,
-				"Construiește", state.can_build(p, b), func() -> void: manager.try_build(p, b)))
+			_action_list.add_child(_make_card(UiIcons.framed(UiIcons.building(b), 64), b.display_name,
+				"%s aur" % UiKit.n0(b.cost), b.description, stats, "Construiește", state.can_build(p, b), func() -> void: manager.try_build(p, b)))
 	else:
 		_action_title.text = "Recrutează în %s" % p.name()
 		_action_subtitle.text = "Sloturi tura asta: %d/%d  ·  Unitățile apar la sfârșitul turei." % [
@@ -442,17 +454,22 @@ func _refresh_action_panel(p: ProvinceState) -> void:
 			if u.is_ranged():
 				stats += "  ·  Rază %d" % roundi(u.missile_range)
 			stats += "\nÎntreținere %d aur / tură" % u.upkeep_per_turn
-			_action_list.add_child(_make_card(u.display_name, "%s aur" % UiKit.n0(u.recruit_cost), u.description, stats,
-				"Recrutează", state.can_recruit(p, u), func() -> void: manager.try_recruit(p, u)))
+			_action_list.add_child(_make_card(UiIcons.framed(UiIcons.unit(u, p.owner), 64, CampaignState.owner_color(p.owner)),
+				u.display_name, "%s aur" % UiKit.n0(u.recruit_cost), u.description, stats, "Recrutează", state.can_recruit(p, u), func() -> void: manager.try_recruit(p, u)))
 
 
-func _make_card(title: String, cost: String, description: String, stats: String, action_text: String,
+func _make_card(icon: Control, title: String, cost: String, description: String, stats: String, action_text: String,
 		blocked_reason: String, on_click: Callable) -> PanelContainer:
 	var card := UiKit.card()
 	if blocked_reason != "":
 		card.modulate = Color(1, 1, 1, 0.7)
+	var row := UiKit.hbox(10)
+	card.add_child(row)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(icon)
 	var box := UiKit.vbox(2)
-	card.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(box)
 	var header := UiKit.hbox()
 	var t := UiKit.label(title)
 	t.add_theme_font_size_override("font_size", 17)
@@ -510,11 +527,15 @@ func _refresh_army_panel() -> void:
 	c.add_child(UiKit.label("Unități (click pentru a le alege la separare)" if mine else "Unități", "Section"))
 	for unit in army.units:
 		var row_box := UiKit.hbox()
+		row_box.add_child(UiIcons.framed(UiIcons.unit(unit.definition, army.owner), 28, CampaignState.owner_color(army.owner)))
 		var n := UiKit.label(unit.definition.display_name)
+		n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row_box.add_child(n)
 		row_box.add_child(UiKit.label(UnitDef.class_name_ro(unit.definition.unit_class), "Muted"))
 		row_box.add_child(UiKit.label("%d/%d" % [unit.men, unit.max_men()]))
+		for ch in row_box.get_children():
+			(ch as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if mine:
 			var u := unit
 			var row := _clickable_row(_split_selection.has(u), func() -> void:
