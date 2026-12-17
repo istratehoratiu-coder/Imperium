@@ -44,6 +44,8 @@ var status: Status = Status.READY
 var melee_opponent: BattleUnit
 var damage_taken := 0.0
 var charge_time := 0.0
+## Seconds left while the men turn round (about-face) before the regiment moves again.
+var about_face_time := 0.0
 var recent_movement := 0.0
 var last_hit_time := -100.0
 var flank_sign := 0

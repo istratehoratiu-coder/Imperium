@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_field_battle()
 	_test_terrain()
 	_test_line_of_sight_battle()
+	_test_wheeling()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -271,5 +272,42 @@ func _test_line_of_sight_battle() -> void:
 		sim.tick(0.1)
 		steps += 1
 	_check(sim.is_over, "battle on the big field ends")
+	sim.dispose()
+	m.free()
+
+
+func _test_wheeling() -> void:
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	m.select_army(s.armies_of(s.player)[0])
+	m.move_selected_army(_province(s, "cisalpina"))
+	var sim := BattleSimulation.new(m.make_battle_request(m.pending_battle))
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	var u: BattleUnit = null
+	for p in sim.player().units:
+		if not p.is_general and not p.is_cavalry():
+			u = p
+			break
+	# A 90 degree turn on the move: the outer flank never outpaces the regiment's walk.
+	u.position = Vector2(0.0, -120.0)
+	u.forward = Vector2(0.0, 1.0)
+	sim.move_to(u, Vector2(80.0, -120.0))
+	var fastest := 0.0
+	var dt := 0.1
+	for k in 120:
+		var left_before := u.position - u.right() * u.half_width()
+		var right_before := u.position + u.right() * u.half_width()
+		sim._update_unit(u, dt)
+		var left_after := u.position - u.right() * u.half_width()
+		var right_after := u.position + u.right() * u.half_width()
+		fastest = maxf(fastest, maxf(left_before.distance_to(left_after), right_before.distance_to(right_after)) / dt)
+	_check(fastest <= u.speed * 1.05, "wheeling flanks keep to marching pace (%.1f vs %.1f)" % [fastest, u.speed])
+	_check(u.forward.dot(Vector2(1.0, 0.0)) > 0.9, "regiment has wheeled to its new heading")
+	# Ordered to march straight back: the men about-face rather than swing the block round.
+	sim.move_to(u, u.position - u.forward * 60.0)
+	var before := u.forward
+	sim._update_unit(u, dt)
+	_check(u.about_face_time > 0.0 and u.forward.dot(before) < -0.9, "sharp turn is an about-face")
 	sim.dispose()
 	m.free()
