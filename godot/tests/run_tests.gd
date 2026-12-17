@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_line_of_sight_battle()
 	_test_wheeling()
 	_test_command_and_flanking()
+	_test_soldier_sprites()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -364,3 +365,25 @@ func _test_command_and_flanking() -> void:
 	_check(e.morale <= morale_before - BattleSimulation.FLANK_SHOCK + 0.01, "a flank attack costs morale")
 	sim.dispose()
 	m.free()
+
+
+func _test_soldier_sprites() -> void:
+	var db := DefaultData.create()
+	var rome := db.factions[0]
+	var gauls := db.factions[2]
+	for cls in UnitDef.UnitClass.values():
+		var s := SoldierSprites.sheet(cls, rome.color, false, rome.id)
+		var size := s.texture.get_size()
+		_check(size == Vector2(s.frame_size.x * SoldierSprites.FRAMES, s.frame_size.y * SoldierSprites.VARIANTS),
+			"sprite sheet holds every frame and variant (class %d)" % cls)
+		var img := s.texture.get_image()
+		var idle := img.get_region(Rect2i(Vector2i(SoldierSprites.IDLE * s.frame_size.x, 0), s.frame_size))
+		var strike := img.get_region(Rect2i(Vector2i((SoldierSprites.ATTACK + 1) * s.frame_size.x, 0), s.frame_size))
+		var dead := img.get_region(Rect2i(Vector2i((SoldierSprites.DEATH + 2) * s.frame_size.x, 0), s.frame_size))
+		_check(idle.get_data() != strike.get_data() and idle.get_data() != dead.get_data(),
+			"attack and death frames differ from idle (class %d)" % cls)
+	var r := SoldierSprites.sheet(UnitDef.UnitClass.LIGHT_INFANTRY, rome.color, false, rome.id)
+	var g := SoldierSprites.sheet(UnitDef.UnitClass.LIGHT_INFANTRY, rome.color, false, gauls.id)
+	_check(r.corpse.get_image().get_data() != g.corpse.get_image().get_data(), "factions dress differently")
+	_check(r.has_shield and not SoldierSprites.sheet(UnitDef.UnitClass.MISSILE, gauls.color, false, gauls.id).has_shield,
+		"Roman hastati carry shields, Gallic skirmishers don't")

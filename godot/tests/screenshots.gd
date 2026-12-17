@@ -5,6 +5,7 @@ extends SceneTree
 var main: Node
 var frame := 0
 var out_dir := "user://screenshots"
+var _waited := 0
 
 
 func _initialize() -> void:
@@ -73,13 +74,29 @@ func _process(_delta: float) -> bool:
 			b.focus_camera(Vector2.ZERO)
 		340: _shot("08b_battle_overview")
 		341:
+			# Wait (up to ~40 s) for a melee, then look at it up close: the fighting animations.
+			var b: BattleScreen = main.battle
+			var fight: BattleUnit = null
+			for u in b.sim.player().units:
+				if u.status == BattleUnit.Status.MELEE:
+					fight = u
+			if fight == null and _waited < 2400:
+				_waited += 1
+				frame -= 1
+			elif fight != null:
+				b.camera_distance = 22.0
+				b.camera_yaw = 0.9
+				b.focus_camera(fight.position + fight.forward * fight.half_depth())
+		350: _shot("08c_melee")
+		356: _shot("08d_melee")
+		362:
 			var b: BattleScreen = main.battle
 			while not b.sim.is_over:
 				b.sim.tick(0.1)
-		360: _shot("09_battle_result")
-		361: main.battle.return_to_campaign()
-		380: _shot("10_campaign_after_battle")
-		381: return true
+		380: _shot("09_battle_result")
+		381: main.battle.return_to_campaign()
+		400: _shot("10_campaign_after_battle")
+		401: return true
 	return false
 
 

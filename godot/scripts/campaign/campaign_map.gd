@@ -209,7 +209,8 @@ func _create_army(p: ProvinceState, army: ArmyState, index: int) -> void:
 	root.add_child(ring)
 
 	var color := CampaignState.owner_color(army.owner)
-	var soldier_tex := SoldierSprites.create(UnitDef.UnitClass.HEAVY_INFANTRY, color, false)
+	var faction_id := army.owner.definition.id if army.owner != null else ""
+	var soldier_tex := SoldierSprites.create(UnitDef.UnitClass.HEAVY_INFANTRY, color, false, faction_id)
 	var soldier := Sprite2D.new()
 	soldier.texture = soldier_tex
 	soldier.scale = Vector2.ONE * ARMY_SCALE

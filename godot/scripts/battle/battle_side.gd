@@ -4,6 +4,8 @@ extends RefCounted
 var index: int
 var name: String
 var color: Color
+## Id of the faction (FactionDef.id) the side fights for, "" for independents: decides how its soldiers look.
+var faction_id := ""
 var is_player := false
 var is_attacker := false
 var defense_multiplier := 1.0
