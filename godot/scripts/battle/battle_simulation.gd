@@ -39,6 +39,16 @@ const MELEE_DRAIN := 1.2
 const WALK_RECOVERY := 0.4
 const REST_RECOVERY := 2.0
 
+# Turning. A block of men can't spin like a plank: its flanks would have to sprint. The turn rate is capped so the
+# flanks of a regiment pivoting on its centre never walk faster than WHEEL_FLANK_SHARE of its pace, and a regiment
+# turning on the move slows down so its inner flank marks time while the outer one keeps pace, as in a real wheel.
+# Turns sharper than ABOUT_FACE_ANGLE are made by every man turning round where he stands instead.
+const MAX_TURN_RATE := 2.0944 ## 120 degrees a second, for small units
+const WHEEL_FLANK_SHARE := 0.5
+const ABOUT_FACE_ANGLE := 2.0944 ## 120 degrees
+const ABOUT_FACE_TIME := 1.2 ## seconds the men need to turn round and dress their ranks
+const MAX_OBLIQUE := 0.6 ## radians a marching regiment may drift off its facing (oblique step) while it wheels
+
 const Order := BattleUnit.Order
 const Status := BattleUnit.Status
 
@@ -378,6 +388,7 @@ func _update_command_ranges() -> void:
 
 func _update_unit(u: BattleUnit, dt: float) -> void:
 	u.charge_time = maxf(0.0, u.charge_time - dt)
+	u.about_face_time = maxf(0.0, u.about_face_time - dt)
 	u.recent_movement *= exp(-dt)
 
 	if u.status == Status.ROUTING:
@@ -401,6 +412,13 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 		u.is_running_now = false
 		u.stamina = maxf(0.0, u.stamina - MELEE_DRAIN * dt)
 		_face(u, u.melee_opponent.position - u.position, dt)
+		return
+
+	if u.about_face_time > 0.0:
+		# The men are turning round: stand while they do.
+		u.is_running_now = false
+		u.status = Status.READY
+		_update_stamina(u, dt, false)
 		return
 
 	var has_destination := false
@@ -500,14 +518,14 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 		elif u.stamina < 30.0:
 			speed_factor *= 0.85
 		if not face_movement and face_target != null:
-			_face(u, face_target.position - u.position, dt)
+			_face(u, face_target.position - u.position, dt, u.speed * speed_factor)
 		_step(u, destination, dt, speed_factor, face_movement)
 		u.status = Status.MOVING
 		_update_stamina(u, dt, true)
 	else:
 		u.is_running_now = false
 		if face_target != null:
-			_face(u, face_target.position - u.position, dt)
+			_face(u, face_target.position - u.position, dt, u.speed)
 		u.status = Status.READY
 		_update_stamina(u, dt, false)
 
@@ -522,19 +540,42 @@ func _step(u: BattleUnit, destination: Vector2, dt: float, speed_factor: float, 
 	var dist := delta.length()
 	if dist < 0.05:
 		return
-	var step := minf(dist, u.speed * speed_factor * dt)
-	u.position = clamp_to_field(u.position + delta / dist * step)
+	var pace := u.speed * speed_factor
+	var dir := delta / dist
+	# Close to the spot (or ordered to keep facing elsewhere): shuffle straight there without wheeling.
+	if face_movement and dist > u.half_depth() + 3.0:
+		var turned := _face(u, delta, dt, pace)
+		if u.about_face_time > 0.0:
+			return # turning round first
+		# Wheel: march along the facing (with a little oblique drift), slowed by the turn so the inner flank holds.
+		var off := u.forward.angle_to(dir)
+		dir = u.forward.rotated(clampf(off, -MAX_OBLIQUE, MAX_OBLIQUE))
+		pace = maxf(pace * 0.3, pace - u.half_width() * absf(turned) / maxf(dt, 0.0001))
+	var step := minf(dist, pace * dt)
+	u.position = clamp_to_field(u.position + dir * step)
 	u.recent_movement += step
-	if face_movement:
-		_face(u, delta, dt)
 
 
-static func _face(u: BattleUnit, direction: Vector2, dt: float) -> void:
+## How fast (radians a second) the regiment can wheel at this pace without its flanks outrunning it.
+static func turn_rate(u: BattleUnit, pace: float) -> float:
+	return minf(MAX_TURN_RATE, pace * WHEEL_FLANK_SHARE / maxf(1.0, u.half_width()))
+
+
+## Turns the regiment towards a direction and returns the angle turned. With a pace, the turn is a wheel limited by
+## turn_rate(), and a turn sharper than ABOUT_FACE_ANGLE becomes an about-face; without one (in melee, where the men
+## simply turn to meet the threat) the old quick turn applies.
+static func _face(u: BattleUnit, direction: Vector2, dt: float, pace := -1.0) -> float:
 	if direction.length_squared() < 0.001:
-		return
-	var max_turn := deg_to_rad(120.0) * dt
+		return 0.0
 	var angle := u.forward.angle_to(direction.normalized())
-	u.forward = u.forward.rotated(clampf(angle, -max_turn, max_turn)).normalized()
+	if pace > 0.0 and absf(angle) > ABOUT_FACE_ANGLE:
+		u.forward = direction.normalized()
+		u.about_face_time = ABOUT_FACE_TIME
+		return 0.0
+	var max_turn := (turn_rate(u, pace) if pace > 0.0 else MAX_TURN_RATE) * dt
+	var turned := clampf(angle, -max_turn, max_turn)
+	u.forward = u.forward.rotated(turned).normalized()
+	return turned
 
 
 func _enter_melee(u: BattleUnit, e: BattleUnit) -> void:
