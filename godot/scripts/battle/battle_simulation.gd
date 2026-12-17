@@ -4,13 +4,22 @@ extends RefCounted
 ## Side 0 is always the player and deploys at the bottom (negative z), facing +z.
 
 # ---- tuning ----------------------------------------------------------------
-const FIELD_HALF_WIDTH := 110.0
-const FIELD_HALF_DEPTH := 90.0
-const DEPLOY_FRONT := 40.0 ## deployment zone: |z| between DEPLOY_FRONT and DEPLOY_BACK
-const DEPLOY_BACK := 82.0
-const DEPLOY_HALF_WIDTH := 100.0
+const FIELD_HALF_WIDTH := 220.0
+const FIELD_HALF_DEPTH := 180.0
+const DEPLOY_FRONT := 80.0 ## deployment zone: |z| between DEPLOY_FRONT and DEPLOY_BACK
+const DEPLOY_BACK := 164.0
+const DEPLOY_HALF_WIDTH := 200.0
 const COMMAND_RADIUS := 45.0
-const TIME_LIMIT := 900.0 ## seconds of battle; then the defender holds the field
+const TIME_LIMIT := 1200.0 ## seconds of battle; then the defender holds the field
+
+# Terrain: line of sight and missile range
+const SIGHT_RANGE := 230.0 ## farthest a regiment can make out an enemy, given a clear line of sight
+const SPOT_RANGE := 12.0 ## enemies this close are always seen, woods or not
+const VISIBILITY_INTERVAL := 0.5
+const MAX_OBSERVERS := 6 ## nearest friendly regiments checked for line of sight to each enemy
+const RANGE_PER_HEIGHT := 0.025 ## missile range gained (or lost) per unit of height above (below) the target
+const MIN_RANGE_FACTOR := 0.75
+const MAX_RANGE_FACTOR := 1.5
 
 const SPEED_SCALE := 1.6
 const RANGE_SCALE := 4.0
@@ -40,6 +49,7 @@ class Volley:
 	var to: Vector2
 	var time: float
 	var count: int
+	var shooter_seen := true ## whether the player could see who shot it
 
 
 var sides: Array[BattleSide] = []
@@ -52,9 +62,11 @@ var is_over := false
 var winner: BattleSide
 var player_retreated := false
 var rng := RandomNumberGenerator.new()
+var terrain: BattleTerrain
 
 var _enemy_ai: BattleAI
 var _next_id := 1
+var _visibility_timer := 0.0
 
 
 func player() -> BattleSide:
@@ -82,12 +94,21 @@ func _init(request: BattleTypes.Request) -> void:
 			if not s.is_attacker:
 				s.defense_multiplier = 1.1
 
+	# Hills anywhere; woods kept out of the middle of each deployment zone so the armies start in the open.
+	var depth := DEPLOY_BACK - DEPLOY_FRONT + 6.0
+	var keep_clear: Array[Rect2] = [
+		Rect2(-120.0, DEPLOY_FRONT - 6.0, 240.0, depth),
+		Rect2(-120.0, -DEPLOY_BACK, 240.0, depth)]
+	var terrain_seed := request.terrain_seed if request.terrain_seed >= 0 else rng.randi()
+	terrain = BattleTerrain.new(FIELD_HALF_WIDTH, FIELD_HALF_DEPTH, terrain_seed, keep_clear)
+
 	for s in sides:
 		_auto_deploy(s)
 	_enemy_ai = BattleAI.new(self, enemy())
 	_enemy_ai.assign_initial_orders()
 	for u in player().units:
 		u.order = default_order(u, player().is_attacker)
+	update_visibility()
 
 
 func _create_side(index: int, r: BattleTypes.SideRequest, attacker: bool, fwd: Vector2, edge: float) -> BattleSide:
@@ -226,7 +247,7 @@ func _auto_deploy(side: BattleSide) -> void:
 			u.position = Vector2(minf(DEPLOY_HALF_WIDTH - u.half_width(), right + u.half_width()), line1_z)
 			right += u.half_width() * 2.0 + 4.0
 
-	side.general.position = Vector2(0.0, s * (DEPLOY_BACK - 8.0))
+	side.general.position = Vector2(0.0, s * (DEPLOY_FRONT + 42.0))
 	for u in side.units:
 		u.position = clamp_to_deploy_zone(side, u, u.position)
 		u.move_point = u.position
@@ -314,6 +335,10 @@ func tick(dt: float) -> void:
 	time += dt
 
 	_update_command_ranges()
+	_visibility_timer -= dt
+	if _visibility_timer <= 0.0:
+		_visibility_timer = VISIBILITY_INTERVAL
+		update_visibility()
 	_enemy_ai.update(dt)
 
 	for u in units:
@@ -387,22 +412,29 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 
 	match u.order:
 		Order.ATTACK:
-			var t := _valid_target(u.order_target)
+			var t := _valid_target(u.order_target, u.side)
 			if t == null:
 				t = nearest_enemy(u)
 			if t != null:
 				var dist := u.position.distance_to(t.position)
-				if u.can_shoot() and dist <= u.missile_range * 0.85:
+				if u.can_shoot() and dist <= effective_range(u, t) * 0.85:
 					face_target = t
 				else:
 					has_destination = true
 					destination = t.position
 					charge = dist < CHARGE_DISTANCE + t.half_depth()
+			else:
+				# No enemy in sight: go where one was last seen, or advance towards the enemy's side.
+				has_destination = true
+				destination = _search_point(u)
 		Order.FLANK:
-			var t := _valid_target(u.order_target)
+			var t := _valid_target(u.order_target, u.side)
 			if t == null:
 				t = nearest_enemy(u)
-			if t != null:
+			if t == null:
+				has_destination = true
+				destination = _search_point(u)
+			else:
 				if t != u.flank_target:
 					u.flank_target = t
 					u.flank_done = false
@@ -428,8 +460,9 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 			if e != null:
 				var d := u.position.distance_to(e.position)
 				var shooter := u.can_shoot()
-				var too_close := u.missile_range * 0.55 if shooter else 30.0
-				var too_far := u.missile_range * 0.9 if shooter else 45.0
+				var reach := effective_range(u, e)
+				var too_close := reach * 0.55 if shooter else 30.0
+				var too_far := reach * 0.9 if shooter else 45.0
 				if d < too_close:
 					# Fall back, facing the enemy, towards our own side.
 					var away := (u.position - e.position).normalized() + Vector2(0.0, side_sign(u.side)) * 0.5
@@ -554,9 +587,10 @@ func _update_shooting(u: BattleUnit, dt: float) -> void:
 	if u.fire_cooldown > 0.0:
 		return
 
-	var target := _valid_target(u.order_target)
-	if target == null or u.position.distance_to(target.position) > u.missile_range or _engaged_with_friend(target, u.side):
-		target = nearest_enemy(u, u.missile_range, true)
+	var target := _valid_target(u.order_target, u.side)
+	if target == null or u.position.distance_to(target.position) > effective_range(u, target) \
+			or _engaged_with_friend(target, u.side):
+		target = _nearest_in_range(u)
 	if target == null:
 		return
 
@@ -570,6 +604,7 @@ func _update_shooting(u: BattleUnit, dt: float) -> void:
 	v.to = target.position
 	v.time = time
 	v.count = clampi(u.men / 6, 4, 20)
+	v.shooter_seen = can_see(player(), u)
 	volleys.append(v)
 
 
@@ -656,15 +691,17 @@ func _separate(dt: float) -> void:
 
 # ------------------------------------------------------------------ queries
 
-func _valid_target(t: BattleUnit) -> BattleUnit:
-	return t if t != null and t.is_fighting() else null
+## The target if it still fights and the side can see it.
+func _valid_target(t: BattleUnit, viewer: BattleSide) -> BattleUnit:
+	return t if t != null and t.is_fighting() and can_see(viewer, t) else null
 
 
+## Nearest enemy the unit's side can see.
 func nearest_enemy(u: BattleUnit, max_distance := INF, skip_engaged := false) -> BattleUnit:
 	var best: BattleUnit = null
 	var best_dist := max_distance * max_distance
 	for e in units:
-		if e.side == u.side or not e.is_fighting():
+		if e.side == u.side or not e.is_fighting() or not can_see(u.side, e):
 			continue
 		if skip_engaged and _engaged_with_friend(e, u.side):
 			continue
@@ -673,6 +710,103 @@ func nearest_enemy(u: BattleUnit, max_distance := INF, skip_engaged := false) ->
 			best_dist = d
 			best = e
 	return best
+
+
+## Nearest visible enemy within missile range (which depends on the height difference), not already in melee with a friend.
+func _nearest_in_range(u: BattleUnit) -> BattleUnit:
+	var best: BattleUnit = null
+	var best_dist := INF
+	for e in units:
+		if e.side == u.side or not e.is_fighting() or not can_see(u.side, e) or _engaged_with_friend(e, u.side):
+			continue
+		var d := u.position.distance_to(e.position)
+		if d < best_dist and d <= effective_range(u, e):
+			best_dist = d
+			best = e
+	return best
+
+
+## Missile range against a target: longer shooting downhill, shorter shooting uphill.
+func effective_range(u: BattleUnit, target: BattleUnit) -> float:
+	var dh := terrain.height_at(u.position) - terrain.height_at(target.position)
+	return u.missile_range * clampf(1.0 + dh * RANGE_PER_HEIGHT, MIN_RANGE_FACTOR, MAX_RANGE_FACTOR)
+
+
+## Where to go when no enemy is in sight: the nearest place an enemy was last seen, else towards the enemy's lines.
+func _search_point(u: BattleUnit) -> Vector2:
+	var known := u.side.last_known
+	var preferred := u.order_target
+	if preferred != null and preferred.is_fighting() and known.has(preferred):
+		var p: Vector2 = known[preferred]
+		if u.position.distance_to(p) > 8.0:
+			return p
+		known.erase(preferred)
+	var best := Vector2.ZERO
+	var best_dist := INF
+	var stale: Array = []
+	for e: BattleUnit in known:
+		if not e.is_fighting():
+			continue
+		var p: Vector2 = known[e]
+		var d := u.position.distance_to(p)
+		if d < 8.0:
+			stale.append(e) # we're standing where it was: it has gone
+		elif d < best_dist:
+			best_dist = d
+			best = p
+	for e in stale:
+		known.erase(e)
+	if best_dist < INF:
+		return best
+	return Vector2(u.position.x * 0.6, -side_sign(u.side) * (DEPLOY_FRONT + 30.0))
+
+
+# ------------------------------------------------------------------ line of sight
+
+## Does this side see the unit? Your own units are always visible.
+func can_see(viewer: BattleSide, u: BattleUnit) -> bool:
+	return u.side == viewer or u.seen_by[viewer.index]
+
+
+## Works out which enemy regiments each side can see: an enemy is seen when one of our regiments has a clear line of
+## sight to it (not behind a hill, not deep in a wood) within SIGHT_RANGE, or is right next to it or fighting it.
+func update_visibility() -> void:
+	for side in sides:
+		var other := sides[1 - side.index]
+		for u in side.units:
+			u.seen_by[side.index] = true
+		for e in other.units:
+			if not e.is_active():
+				e.seen_by[side.index] = false
+				side.last_known.erase(e)
+				continue
+			var seen := _is_spotted(side, e)
+			e.seen_by[side.index] = seen
+			if seen:
+				side.last_known[e] = e.position
+
+
+func _is_spotted(side: BattleSide, e: BattleUnit) -> bool:
+	if e.melee_opponent != null and e.melee_opponent.side == side:
+		return true
+	var near := SPOT_RANGE + maxf(e.half_width(), e.half_depth())
+	var candidates: Array = []
+	for o in side.units:
+		if not o.is_active():
+			continue
+		if o.melee_opponent == e:
+			return true
+		var d := o.position.distance_to(e.position)
+		if d <= near:
+			return true
+		if d <= SIGHT_RANGE:
+			candidates.append([d, o])
+	candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for k in mini(MAX_OBSERVERS, candidates.size()):
+		var o: BattleUnit = candidates[k][1]
+		if terrain.has_line_of_sight(o.position, e.position):
+			return true
+	return false
 
 
 ## Unit whose formation contains the point (with some margin), closest first.
@@ -725,6 +859,7 @@ func dispose() -> void:
 		u.flank_target = null
 	for s in sides:
 		s.units.clear()
+		s.last_known.clear()
 		s.general = null
 	_enemy_ai = null
 

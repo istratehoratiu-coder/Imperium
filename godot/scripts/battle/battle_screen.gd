@@ -1,7 +1,7 @@
 class_name BattleScreen
-extends Node2D
-## Runs a battle: builds the simulation from the campaign's request, steps it at the chosen speed, and turns
-## mouse/keyboard into orders (port of the Unity BattleController + BattleCameraController).
+extends Node3D
+## Runs a battle: builds the simulation from the campaign's request, steps it at the chosen speed, moves the 3D
+## camera, and turns mouse/keyboard into orders (port of the Unity BattleController + BattleCameraController).
 
 signal finished(outcome: BattleTypes.Outcome)
 
@@ -11,10 +11,13 @@ const STEP := 0.1
 const PATH_POINT_SPACING := 2.5
 const MIN_PATH_LENGTH := 5.0
 const DOUBLE_CLICK_TIME := 0.3
-const PAN_SPEED := 700.0
+const PAN_SPEED := 1.1 ## fraction of the camera distance per second
+const EDGE_PAN_MARGIN := 6.0 ## pixels from the window edge where the camera starts to pan
 const ZOOM_STEP := 1.15
-const MIN_ZOOM := 0.35
-const MAX_ZOOM := 4.0
+const MIN_DISTANCE := 18.0
+const MAX_DISTANCE := 340.0
+const ROTATE_SPEED := 1.6 ## radians per second with Q/E
+const VISIBILITY_REFRESH := 0.3 ## during deployment, how often line of sight is recomputed (units get dragged)
 
 var sim: BattleSimulation
 var phase: Phase = Phase.DEPLOY
@@ -28,13 +31,19 @@ var preview_running := false
 
 var view: BattleView
 var hud: BattleHUD
-var camera: Camera2D
+var camera: Camera3D
+## Camera rig: the point on the ground it looks at (battle coordinates), its heading and its distance.
+var camera_focus := Vector2(0, -120)
+var camera_yaw := 0.0 ## 0 looks towards +z (the enemy, for the player)
+var camera_distance := 150.0
 
 var _accumulator := 0.0
 var _dragging: BattleUnit
 var _drag_offset := Vector2.ZERO
 var _drawing_path := false
 var _panning := false
+var _rotating := false
+var _visibility_timer := 0.0
 var _last_click_time := -1.0
 var _last_click_screen := Vector2.ZERO
 var _result_sent := false
@@ -45,12 +54,16 @@ func setup(request: BattleTypes.Request, test_battle: bool) -> void:
 	sim = BattleSimulation.new(request)
 	view = BattleView.new()
 	add_child(view)
-	view.setup(sim, self)
-	camera = Camera2D.new()
-	camera.zoom = Vector2.ONE * 0.85
-	camera.position = BattleView.to_screen(Vector2(0, -45))
+	camera = Camera3D.new()
+	camera.fov = 55.0
+	camera.near = 0.5
+	camera.far = 3000.0
 	add_child(camera)
 	camera.make_current()
+	view.setup(sim, self)
+	# Start behind the player's army, looking at the enemy.
+	camera_focus = Vector2(0.0, -BattleSimulation.DEPLOY_FRONT - 25.0)
+	_update_camera()
 	hud = BattleHUD.new()
 	add_child(hud)
 	hud.setup(self)
@@ -66,6 +79,11 @@ func _process(delta: float) -> void:
 		return
 	_pan_camera(delta)
 	_update_mouse_drag()
+	if phase == Phase.DEPLOY:
+		_visibility_timer -= delta
+		if _visibility_timer <= 0.0:
+			_visibility_timer = VISIBILITY_REFRESH
+			sim.update_visibility()
 	if phase != Phase.FIGHT:
 		return
 	_accumulator += delta * speed
@@ -125,6 +143,19 @@ func set_running(running: bool) -> void:
 	hud.on_selection_changed()
 
 
+## Right-click on the minimap: send the selected unit there (or, while deploying, place it there).
+func order_move_from_map(p: Vector2) -> void:
+	var u := selected
+	if u == null or not can_command(u):
+		return
+	if phase == Phase.DEPLOY:
+		u.position = BattleSimulation.clamp_to_deploy_zone(sim.player(), u, p)
+		u.move_point = u.position
+	else:
+		sim.move_to(u, p)
+	hud.on_selection_changed()
+
+
 func can_command(u: BattleUnit) -> bool:
 	return u != null and u.side == sim.player() and (phase == Phase.DEPLOY or (phase == Phase.FIGHT and sim.is_commandable(u)))
 
@@ -148,22 +179,95 @@ func _end_battle() -> void:
 # ------------------------------------------------------------------ input
 
 func _pan_camera(delta: float) -> void:
-	var move := Vector2.ZERO
+	var move := Vector2.ZERO # x: right, y: forward
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
-		move.y -= 1
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 		move.y += 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
+		move.y -= 1
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 		move.x += 1
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
 		move.x -= 1
+	# Pan when the mouse rests at the edge of the window.
+	var vp := get_viewport()
+	var mouse := vp.get_mouse_position()
+	var rect := vp.get_visible_rect()
+	if rect.has_point(mouse) and DisplayServer.window_is_focused() and not _panning and not _rotating:
+		if mouse.x <= EDGE_PAN_MARGIN:
+			move.x -= 1
+		elif mouse.x >= rect.size.x - EDGE_PAN_MARGIN:
+			move.x += 1
+		if mouse.y <= EDGE_PAN_MARGIN:
+			move.y += 1
+		elif mouse.y >= rect.size.y - EDGE_PAN_MARGIN:
+			move.y -= 1
+	var turn := 0.0
+	if Input.is_physical_key_pressed(KEY_Q):
+		turn -= 1.0
+	if Input.is_physical_key_pressed(KEY_E):
+		turn += 1.0
+	if move == Vector2.ZERO and turn == 0.0:
+		return
+	camera_yaw += turn * ROTATE_SPEED * delta
 	if move != Vector2.ZERO:
-		camera.position += move.normalized() * PAN_SPEED * delta / camera.zoom.x
-		_clamp_camera()
+		move = move.normalized() * PAN_SPEED * camera_distance * delta
+		camera_focus += camera_right() * move.x + camera_forward() * move.y
+	_update_camera()
 
 
-func _ground_point() -> Vector2:
-	return BattleView.to_battle(get_global_mouse_position())
+## The camera's heading on the ground, in battle coordinates.
+func camera_forward() -> Vector2:
+	return Vector2(sin(camera_yaw), cos(camera_yaw))
+
+
+func camera_right() -> Vector2:
+	return Vector2(cos(camera_yaw), -sin(camera_yaw))
+
+
+## Centres the camera on a battle position (used by the minimap).
+func focus_camera(p: Vector2) -> void:
+	camera_focus = p
+	_update_camera()
+
+
+## Places the camera from the rig: lower and closer to the horizon when zoomed in, steeper when zoomed out.
+func _update_camera() -> void:
+	var half := Vector2(BattleSimulation.FIELD_HALF_WIDTH + 20.0, BattleSimulation.FIELD_HALF_DEPTH + 20.0)
+	camera_focus = camera_focus.clamp(-half, half)
+	camera_distance = clampf(camera_distance, MIN_DISTANCE, MAX_DISTANCE)
+	var k := inverse_lerp(MIN_DISTANCE, MAX_DISTANCE, camera_distance)
+	var pitch := deg_to_rad(lerpf(28.0, 62.0, sqrt(k)))
+	var target := view.ground(camera_focus)
+	var back := -camera_forward() * cos(pitch) * camera_distance
+	var pos := target + Vector3(back.x, sin(pitch) * camera_distance, -back.y)
+	# Never dip into a hill.
+	var floor_y := view.terrain.height_at(BattleView.to_battle(pos)) + 4.0
+	pos.y = maxf(pos.y, floor_y)
+	camera.position = pos
+	camera.look_at(target + Vector3(0, 1.0, 0), Vector3.UP)
+
+
+## Where the four corners of the screen meet the ground (for the minimap's view outline).
+func view_corners() -> Array[Vector2]:
+	var size := get_viewport().get_visible_rect().size
+	var result: Array[Vector2] = []
+	for c in [Vector2(0, 0), Vector2(size.x, 0), size, Vector2(0, size.y)]:
+		var from := camera.project_ray_origin(c)
+		var dir := camera.project_ray_normal(c)
+		var hit: Variant = view.ray_to_ground(from, dir)
+		if hit == null:
+			# Looking above the horizon: take a point far away along the view.
+			var flat := Vector2(dir.x, -dir.z)
+			if flat.length_squared() < 0.0001:
+				flat = camera_forward()
+			hit = BattleView.to_battle(from) + flat.normalized() * 600.0
+		result.append(hit)
+	return result
+
+
+func _ground_point() -> Variant:
+	var mouse := get_viewport().get_mouse_position()
+	return view.ray_to_ground(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 
 
 ## Dragging a unit during deployment, or drawing a path in battle, while the left button is held.
@@ -171,7 +275,14 @@ func _update_mouse_drag() -> void:
 	if phase == Phase.ENDED:
 		return
 	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var point := _ground_point()
+	var hit: Variant = _ground_point()
+	if hit == null:
+		if not held:
+			_dragging = null
+			if _drawing_path:
+				_finish_path()
+		return
+	var point: Vector2 = hit
 	if _dragging != null:
 		if held:
 			_dragging.position = BattleSimulation.clamp_to_deploy_zone(sim.player(), _dragging, point + _drag_offset)
@@ -194,16 +305,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_zoom_at(ZOOM_STEP, mb.position)
+			_zoom(1.0 / ZOOM_STEP)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_zoom_at(1.0 / ZOOM_STEP, mb.position)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_zoom(ZOOM_STEP)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			_panning = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
+			_rotating = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and phase != Phase.ENDED:
 			_handle_left_press(mb)
-	elif event is InputEventMouseMotion and _panning:
-		camera.position -= (event as InputEventMouseMotion).relative / camera.zoom.x
-		_clamp_camera()
+	elif event is InputEventMouseMotion:
+		var rel := (event as InputEventMouseMotion).relative
+		if _panning:
+			# Drag the ground: the world follows the mouse.
+			var k := camera_distance * 0.0016
+			camera_focus += -camera_right() * rel.x * k + camera_forward() * rel.y * k
+			_update_camera()
+		elif _rotating:
+			camera_yaw += rel.x * 0.008
+			_update_camera()
 
 
 func _handle_key(e: InputEventKey) -> void:
@@ -232,8 +352,13 @@ func _handle_left_press(mb: InputEventMouseButton) -> void:
 	var double_click := now - _last_click_time < DOUBLE_CLICK_TIME and mb.position.distance_to(_last_click_screen) < 12.0
 	_last_click_time = now
 	_last_click_screen = mb.position
-	var point := _ground_point()
-	var clicked := sim.unit_at(point)
+	var hit: Variant = _ground_point()
+	if hit == null:
+		return
+	var point: Vector2 = hit
+	var clicked := sim.unit_at(point, 2.5)
+	if clicked != null and not sim.can_see(sim.player(), clicked):
+		clicked = null # can't click what you can't see
 
 	# Deployment: drag your units around inside the zone.
 	if phase == Phase.DEPLOY:
@@ -299,16 +424,6 @@ static func _path_length(points: Array[Vector2]) -> float:
 	return length
 
 
-func _zoom_at(factor: float, screen_pos: Vector2) -> void:
-	var before := get_global_mouse_position()
-	var z := clampf(camera.zoom.x * factor, MIN_ZOOM, MAX_ZOOM)
-	camera.zoom = Vector2(z, z)
-	var viewport_center := get_viewport().get_visible_rect().size * 0.5
-	var after := camera.position + (screen_pos - viewport_center) / z
-	camera.position += before - after
-	_clamp_camera()
-
-
-func _clamp_camera() -> void:
-	var half := Vector2(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH + 10.0) * BattleView.SCALE
-	camera.position = camera.position.clamp(-half, half)
+func _zoom(factor: float) -> void:
+	camera_distance *= factor
+	_update_camera()

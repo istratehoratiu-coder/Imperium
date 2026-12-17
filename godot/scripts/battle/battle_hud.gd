@@ -37,6 +37,7 @@ var _order_buttons: HFlowContainer
 var _unit_bar: HFlowContainer
 var _cards := {} # BattleUnit -> {card, info, men, morale, stamina, state}
 var _tags: _TagLayer
+var _minimap: BattleMinimap
 var _result_overlay: ColorRect
 var _result: VBoxContainer
 var _refresh_timer := 0.0
@@ -121,17 +122,30 @@ func _build() -> void:
 	_deploy_panel.add_child(dbox)
 	dbox.add_child(UiKit.label("Desfășurare", "Title"))
 	dbox.add_child(UiKit.label("Trage unitățile în zona verde. Selectează o unitate și alege-i ordinul inițial. " +
-		"Generalul (G) rămâne mereu sub controlul tău; în luptă poți da ordine doar unităților din cercul lui galben.", "", true))
+		"Generalul (G) rămâne mereu sub controlul tău; în luptă poți da ordine doar unităților din cercul lui galben.\n" +
+		"Vezi doar inamicii pe care îi zărește măcar una din unitățile tale: dealurile și pădurile ascund. " +
+		"De pe deal, arcașii și praștierii bat mai departe.", "", true))
 	dbox.add_child(UiKit.button("Începe bătălia (Enter)", screen.start_battle))
 	_root.add_child(_deploy_panel)
 
-	# Order panel (right)
+	# Minimap (top right)
+	_minimap = BattleMinimap.new()
+	_minimap.setup(screen)
+	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_minimap.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_minimap.offset_right = -12
+	_minimap.offset_left = -12 - _minimap.custom_minimum_size.x
+	_minimap.offset_top = 110
+	_minimap.offset_bottom = 110 + _minimap.custom_minimum_size.y
+	_root.add_child(_minimap)
+
+	# Order panel (right, under the minimap)
 	_order_panel = UiKit.panel()
 	_order_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_order_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_order_panel.offset_left = -400
 	_order_panel.offset_right = -12
-	_order_panel.offset_top = 110
+	_order_panel.offset_top = 110 + _minimap.custom_minimum_size.y + 10
 	var obox := UiKit.vbox(6)
 	_order_panel.add_child(obox)
 	_order_title = UiKit.label("", "Title")
@@ -160,8 +174,8 @@ func _build() -> void:
 	_unit_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_unit_bar)
 
-	var help := UiKit.label("Click: selectează · click pe inamic: atacă · trage pe teren: desenează drumul · dublu-click / R: fugă   ·   " +
-		"G: general   ·   WASD sau click dreapta + trage: cameră · rotiță: zoom   ·   1/2/3: viteză", "Muted")
+	var help := UiKit.label("Click: selectează · click pe inamic: atacă · trage pe teren: desenează drumul · dublu-click / R: fugă · G: general   ·   " +
+		"WASD / marginea ecranului / click dreapta + trage: cameră · Q/E sau rotița apăsată: rotește · rotiță: zoom · click pe hartă: mută camera   ·   1/2/3: viteză", "Muted")
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	help.offset_top = -26
 	help.offset_bottom = -6
@@ -461,7 +475,7 @@ func _result_side(side: BattleSide) -> PanelContainer:
 	return box
 
 
-## Name tags and bars over every unit, in screen space so they stay readable at any zoom.
+## Name tags and bars over every unit the player can see, in screen space so they stay readable at any zoom.
 class _TagLayer:
 	extends Control
 	var hud: BattleHUD
@@ -469,14 +483,17 @@ class _TagLayer:
 	func _draw() -> void:
 		var sim := hud.sim
 		var screen := hud.screen
+		var camera := screen.camera
 		var font := get_theme_default_font()
-		var xf := screen.get_viewport().get_canvas_transform()
 		for u in sim.units:
-			if not u.is_active():
+			if not u.is_active() or not sim.can_see(sim.player(), u):
 				continue
-			var world := BattleView.to_screen(u.position + u.forward * 0.0)
-			var lift := (BattleView.HORSE_HEIGHT if u.is_cavalry() or u.is_general else BattleView.FOOT_HEIGHT) * BattleView.SCALE
-			var p := xf * (world - Vector2(0, lift + u.half_depth() * BattleView.SCALE))
+			var world := screen.view.ground(u.position, BattleView.sprite_height(u) + 1.5)
+			if camera.is_position_behind(world):
+				continue
+			if camera.global_position.distance_to(world) > 520.0:
+				continue
+			var p := camera.unproject_position(world)
 			var label_text := "General %s" % u.name if u.is_general else u.name
 			var size := 12
 			var text_w := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x

@@ -25,6 +25,12 @@ battlefield, Q resolves it instantly, Esc cancels.
 Battle: drag your units around the green zone during deployment, then Enter to start. Click a unit to
 select it, click an enemy to attack, press and drag on the ground to draw a path, double-click or R to run,
 G selects your general (only units inside his yellow circle take new orders), 1/2/3 sets the speed.
+The camera pans with WASD, the window edges or right-drag, rotates with Q/E or middle-drag and zooms with
+the wheel; click or drag on the minimap (top right) to jump there, right-click it to send the selected unit.
+
+The battlefield is 3D, 440 x 360 units, with randomly generated hills and woods. You only see the enemy
+regiments that at least one of yours has a line of sight to: hills block the view and woods hide what is
+more than a few rows inside them. Missile troops shoot farther downhill and less far uphill.
 
 ## Tests and tools
 
@@ -42,15 +48,14 @@ godot --headless --path godot -s res://scripts/tools/build_map.gd  # rebuild the
 | `scripts/campaign` | Campaign rules (`CampaignState`), `CampaignManager`, auto-resolve (`BattleResolver`), map raster, map view, HUD, input | `Scripts/Campaign`, `Scripts/UI/CampaignHUD*.cs` |
 | `scripts/battle` | Battle simulation, AI, renderer, HUD and input | `Scripts/Battle`, `Scripts/UI/BattleHUD.cs` |
 | `scripts/core` | Pixel canvas for the code-drawn sprites, UI theme and helpers | `Scripts/Core`, `UI/*.uss` |
-| `shaders` | Campaign map shader (paints regions from the raster + a palette) | — |
+| `shaders` | Campaign map shader (paints regions from the raster + a palette), battle soldier billboards | — |
 | `data/map_raster.res` | Pre-computed map: region of every pixel, coasts, borders, land neighbours | computed at runtime in Unity |
 | `tests` | Headless rule tests and the screenshot script | — |
 
 ## Differences from the Unity version
 
-- **2D instead of 3D.** The campaign map is top-down (Unity used a tilted 3D camera with billboards) and the
-  battlefield is top-down with upright pixel-art soldiers. Camera rotation (Q/E, right-drag) is gone;
-  right-drag pans instead.
+- **Campaign map in 2D.** The campaign map is top-down (Unity used a tilted 3D camera with billboards).
+  The battlefield is 3D, with hills, woods, line of sight and a minimap, which Unity did not have.
 - **Map raster is pre-computed.** Growing the regions is slow in GDScript, so `tools/build_map.gd` builds it
   once and saves it. The map is then painted by a shader with a small per-region palette.
 - **Start menu.** You can pick any of the 6 factions (Unity always played Rome) and start the test battle.

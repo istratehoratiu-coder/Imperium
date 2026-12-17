@@ -16,6 +16,8 @@ func _initialize() -> void:
 	_test_merge_split()
 	_test_quick_battle()
 	_test_field_battle()
+	_test_terrain()
+	_test_line_of_sight_battle()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -178,5 +180,96 @@ func _test_field_battle() -> void:
 	m.battle_in_progress = true
 	m.apply_field_battle_outcome(outcome)
 	_check(m.pending_battle == null and not m.battle_in_progress, "outcome applied")
+	sim.dispose()
+	m.free()
+
+
+func _test_terrain() -> void:
+	var a := BattleTerrain.new(220.0, 180.0, 123)
+	var b := BattleTerrain.new(220.0, 180.0, 123)
+	_check(a.heights == b.heights and a.forest == b.forest, "same seed, same field")
+	_check(a.hills.size() >= 5 and not a.woods.is_empty(), "field has hills and woods")
+	var keep: Array[Rect2] = [Rect2(-120.0, 74.0, 240.0, 90.0)]
+	var c := BattleTerrain.new(220.0, 180.0, 5, keep)
+	var clear := true
+	for z in range(80, 160, 5):
+		for x in range(-110, 110, 5):
+			if c.is_forest(Vector2(x, z)):
+				clear = false
+	_check(clear, "no woods in a kept-clear zone")
+
+	# Line of sight over a flat field, then blocked by a hill and by a wood between the two points.
+	var t := BattleTerrain.flat(220.0, 180.0)
+	_check(t.has_line_of_sight(Vector2(0, -100), Vector2(0, 100)), "clear view over flat ground")
+	t.hills.append(Vector4(0.0, 0.0, 30.0, 15.0))
+	t._build_grids()
+	_check(not t.has_line_of_sight(Vector2(0, -100), Vector2(0, 100)), "a hill blocks the view")
+	_check(t.has_line_of_sight(Vector2(0, -100), Vector2(0, -5)), "the hill itself can be seen")
+	_check(t.has_line_of_sight(Vector2(0, 0), Vector2(0, 150)), "a hilltop sees far")
+	var w := BattleTerrain.flat(220.0, 180.0)
+	w.woods.append(Vector3(0.0, 0.0, 35.0))
+	w._build_grids()
+	_check(w.is_forest(Vector2.ZERO) and not w.is_forest(Vector2(0, 60)), "forest where placed")
+	_check(not w.has_line_of_sight(Vector2(0, -80), Vector2(0, 80)), "woods block the view")
+	_check(not w.has_line_of_sight(Vector2(0, -80), Vector2(0, 0)), "units deep in woods are hidden")
+	_check(w.has_line_of_sight(Vector2(0, -80), Vector2(0, -28)), "units at the wood's edge can be seen")
+
+
+func _test_line_of_sight_battle() -> void:
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	var army := s.armies_of(s.player)[0]
+	m.select_army(army)
+	m.move_selected_army(_province(s, "cisalpina"))
+	var req := m.make_battle_request(m.pending_battle)
+	req.terrain_seed = 99
+	var sim := BattleSimulation.new(req)
+	sim.rng.seed = 3
+	# Replace the field with a flat one and a high ridge between the armies.
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	sim.terrain.hills.append(Vector4(0.0, 0.0, 40.0, 30.0))
+	sim.terrain.hills.append(Vector4(-120.0, 0.0, 40.0, 30.0))
+	sim.terrain.hills.append(Vector4(120.0, 0.0, 40.0, 30.0))
+	sim.terrain.hills.append(Vector4(-220.0, 0.0, 40.0, 30.0))
+	sim.terrain.hills.append(Vector4(220.0, 0.0, 40.0, 30.0))
+	sim.terrain._build_grids()
+	sim.update_visibility()
+	var seen := 0
+	for e in sim.enemy().units:
+		if sim.can_see(sim.player(), e):
+			seen += 1
+	_check(seen == 0, "enemy behind the ridge is hidden")
+	var u := sim.player().units[0]
+	_check(sim.nearest_enemy(u) == null, "can't target what you can't see")
+	var far: BattleUnit = sim.enemy().units[0]
+	_check(sim.unit_at(far.position) == far, "unit_at still finds hidden units (the screen filters them)")
+	# A shooter on a hill reaches farther than on flat ground.
+	var archer: BattleUnit = null
+	for p in sim.units:
+		if p.missile_range > 0.0:
+			archer = p
+			break
+	if archer != null:
+		var target := sim.enemy().units[0] if archer.side == sim.player() else sim.player().units[0]
+		archer.position = Vector2(0.0, 0.0)
+		target.position = Vector2(0.0, 60.0)
+		_check(sim.effective_range(archer, target) > archer.missile_range * 1.2, "longer range downhill")
+		_check(sim.effective_range(target, archer) <= target.missile_range, "no bonus uphill")
+	# Remove the ridge: now the armies see each other across the open field.
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	for p in sim.units:
+		p.position = p.move_point
+	sim.update_visibility()
+	seen = 0
+	for e in sim.enemy().units:
+		if sim.can_see(sim.player(), e):
+			seen += 1
+	_check(seen > 0, "enemy in the open is seen")
+	var steps := 0
+	while not sim.is_over and steps < 15000:
+		sim.tick(0.1)
+		steps += 1
+	_check(sim.is_over, "battle on the big field ends")
 	sim.dispose()
 	m.free()

@@ -14,6 +14,8 @@ var edge_z := 0.0
 var units: Array[BattleUnit] = []
 var general: BattleUnit
 var general_died := false
+## Where enemy regiments were last seen (BattleUnit -> Vector2). Updated while they are in sight.
+var last_known := {}
 
 
 func general_alive() -> bool:
