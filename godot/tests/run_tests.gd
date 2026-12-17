@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_wheeling()
 	_test_command_and_flanking()
 	_test_soldier_sprites()
+	_test_ui_icons()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -387,3 +388,21 @@ func _test_soldier_sprites() -> void:
 	_check(r.corpse.get_image().get_data() != g.corpse.get_image().get_data(), "factions dress differently")
 	_check(r.has_shield and not SoldierSprites.sheet(UnitDef.UnitClass.MISSILE, gauls.color, false, gauls.id).has_shield,
 		"Roman hastati carry shields, Gallic skirmishers don't")
+
+
+func _test_ui_icons() -> void:
+	var db := DefaultData.create()
+	var seen := {}
+	for b in db.buildings:
+		var img := UiIcons.building(b).get_image()
+		_check(img.get_width() == UiIcons.SIZE and img.get_height() == UiIcons.SIZE, "%s icon is 32x32" % b.id)
+		_check(not img.is_invisible(), "%s icon has pixels" % b.id)
+		seen[img.get_data()] = true
+	_check(seen.size() == db.buildings.size(), "every building has its own pictogram")
+	var s := _new_state()
+	for f in s.factions:
+		for u in f.definition.roster:
+			_check(UiIcons.unit(u, f) != null, "%s icon" % u.id)
+	var frame := UiIcons.framed(UiIcons.building(db.buildings[0]), 64)
+	_check(frame.get_child_count() == 1, "framed icon holds its picture")
+	frame.free()

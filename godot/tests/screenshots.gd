@@ -31,6 +31,12 @@ func _process(_delta: float) -> bool:
 		61:
 			var m: CampaignManager = main.manager
 			m.select(m.state.provinces_of(m.state.player)[0])
+			main.campaign.hud.open_build_panel()
+		67: _shot("04a_build")
+		68:
+			var m: CampaignManager = main.manager
+			var p: ProvinceState = m.state.provinces_of(m.state.player)[0]
+			m.try_recruit(p, m.state.recruit_options(p)[0])
 			main.campaign.hud.open_recruit_panel()
 		75: _shot("04_recruit")
 		76:
