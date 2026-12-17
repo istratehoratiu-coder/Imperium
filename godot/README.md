@@ -4,7 +4,7 @@ A port of the Unity game in this repository to **Godot 4.5** with **GDScript**: 
 of Europe in 264 BC with 6 factions, construction, recruitment, armies, auto-resolved battles and
 real-time battles with deployment, orders, drawn paths, walk/run, stamina and an enemy AI.
 
-All text in the game is in Romanian, like the Unity version. All art is drawn in code: a relief-shaded natural campaign map, small model-like towns, a lit meadow battlefield with oaks and pines, and hand-drawn soldier sprites shaded as small figures.
+All text in the game is in Romanian, like the Unity version. All art is drawn in code: a campaign map in the style of an old hand-drawn chart, small model-like towns, a lit meadow battlefield with oaks and pines, and hand-drawn soldier sprites shaded as small figures.
 
 ## Running it
 
@@ -49,10 +49,10 @@ death, with a few look variants per regiment. Faction colours are muted to dyed-
 shader smooths each figure's silhouette and lights it from the sun's side so the men read as small figures,
 not flat pixel art.
 
-The campaign map is painted by `shaders/campaign_map.gdshader` as seen from high above: relief-shaded terrain
-(lowland greens, dry Mediterranean scrub, desert, the great mountain ranges with snow), smooth coasts and a sea that
-deepens offshore. Owners are shown as a translucent wash that strengthens towards a region's edge, with a fine border
-line. Towns (`scripts/campaign/map_settlement.gd`) are little walled clusters of houses with terracotta roofs, laid
+The campaign map is painted by `shaders/campaign_map.gdshader` like an ancient or medieval chart: aged parchment, a
+pale watercolour sea with ink coastlines and ripple lines along the shores, little drawn mountains along the great
+ranges, tree symbols for forests, stippled desert and a compass rose. Owners are shown as a watercolour wash that
+pools towards a region's edge, with a dotted ink border. Towns (`scripts/campaign/map_settlement.gd`) are little walled clusters of houses with terracotta roofs, laid
 out differently for every province; capitals have a temple.
 
 ## Tests and tools
@@ -72,7 +72,7 @@ godot --headless --path godot -s res://scripts/tools/build_map.gd  # rebuild the
 | `scripts/campaign` | Campaign rules (`CampaignState`), `CampaignManager`, auto-resolve (`BattleResolver`), map raster, map view, HUD, input | `Scripts/Campaign`, `Scripts/UI/CampaignHUD*.cs` |
 | `scripts/battle` | Battle simulation, AI, renderer, HUD and input | `Scripts/Battle`, `Scripts/UI/BattleHUD.cs` |
 | `scripts/core` | Pixel canvas for the code-drawn sprites, UI theme and helpers | `Scripts/Core`, `UI/*.uss` |
-| `shaders` | Campaign map (natural terrain from the raster + owner palette), battle ground, trees and soldier billboards | — |
+| `shaders` | Campaign map (old-chart style, from the raster + owner palette), battle ground, trees and soldier billboards | — |
 | `data/map_raster.res` | Pre-computed map: region of every pixel, coasts, borders, land neighbours | computed at runtime in Unity |
 | `tests` | Headless rule tests and the screenshot script | — |
 

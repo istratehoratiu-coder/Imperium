@@ -12,7 +12,7 @@ const MOVE_COLOR := Color(0.35, 0.85, 0.35)
 const CONQUER_COLOR := Color(1.0, 0.6, 0.15)
 const ATTACK_COLOR := Color(0.95, 0.15, 0.1)
 const RING_COLOR := Color(1.0, 0.85, 0.3)
-const OWNER_TINT := 0.45
+const OWNER_TINT := 0.4
 const TOWN_SCALE := 0.8
 const ARMY_SCALE := 0.75
 
@@ -107,6 +107,10 @@ func _build_board() -> void:
 	_board.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_board.material = mat
 	add_child(_board)
+
+	var rose := _CompassRose.new()
+	rose.position = to_world(Vector2(-6.5, 46.0)) # Bay of Biscay
+	add_child(rose)
 
 
 ## The great ranges of the map, as (lon, lat) polylines with a half-width (degrees) and a height (0-1). The board
@@ -325,3 +329,31 @@ class _Ring:
 	func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.45))
 		draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 40, color, 3.0, true)
+
+
+## A compass rose drawn in ink and faded colour, as on old charts.
+class _CompassRose:
+	extends Node2D
+	const INK := Color(0.2, 0.14, 0.09, 0.9)
+	const RED := Color(0.62, 0.22, 0.16, 0.85)
+	const PALE := Color(0.93, 0.87, 0.72, 0.9)
+
+	func _draw() -> void:
+		var r := 30.0
+		draw_arc(Vector2.ZERO, r * 0.78, 0.0, TAU, 64, INK, 1.0, true)
+		draw_arc(Vector2.ZERO, r * 0.7, 0.0, TAU, 64, INK, 0.6, true)
+		for i in 16:
+			var a := i * TAU / 16.0 - PI * 0.5
+			var length := r if i % 4 == 0 else (r * 0.72 if i % 2 == 0 else r * 0.5)
+			var width := r * (0.16 if i % 4 == 0 else 0.1)
+			var tip := Vector2(cos(a), sin(a)) * length
+			var side := Vector2(-sin(a), cos(a)) * width
+			# Each point: a dark half and a light half, like a gilded star.
+			draw_colored_polygon(PackedVector2Array([Vector2.ZERO, tip, side]), RED if i % 4 == 0 else INK)
+			draw_colored_polygon(PackedVector2Array([Vector2.ZERO, -side, tip]), PALE)
+			draw_polyline(PackedVector2Array([side, tip, -side]), INK, 0.6, true)
+		draw_circle(Vector2.ZERO, 2.2, RED)
+		# North: a fleur-de-lis-like flourish.
+		var n := Vector2(0, -r - 4.0)
+		draw_colored_polygon(PackedVector2Array([n + Vector2(0, -6), n + Vector2(3, 0), n + Vector2(0, -1.5), n + Vector2(-3, 0)]), RED)
+		draw_polyline(PackedVector2Array([n + Vector2(0, -6), n + Vector2(3, 0), n + Vector2(0, -1.5), n + Vector2(-3, 0), n + Vector2(0, -6)]), INK, 0.6, true)
