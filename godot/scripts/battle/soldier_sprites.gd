@@ -22,19 +22,20 @@ const FOOT_HEIGHT := 48
 const HORSE_WIDTH := 60
 const HORSE_HEIGHT := 48
 
-const METAL := Color(0.72, 0.72, 0.76)
-const IRON := Color(0.47, 0.48, 0.52)
-const SILVER := Color(0.86, 0.88, 0.92)
-const BRONZE := Color(0.8, 0.6, 0.28)
-const GOLD := Color(0.95, 0.78, 0.28)
-const WOOD := Color(0.5, 0.34, 0.18)
+const METAL := Color(0.6, 0.61, 0.63)
+const IRON := Color(0.42, 0.42, 0.44)
+const SILVER := Color(0.76, 0.77, 0.8)
+const BRONZE := Color(0.66, 0.5, 0.27)
+const GOLD := Color(0.8, 0.64, 0.3)
+const WOOD := Color(0.44, 0.32, 0.2)
 const LEATHER := Color(0.36, 0.24, 0.14)
 const FUR := Color(0.47, 0.36, 0.24)
-const LINEN := Color(0.9, 0.87, 0.76)
-const WHITE := Color(0.93, 0.92, 0.88)
-const CRIMSON := Color(0.7, 0.12, 0.12)
+const LINEN := Color(0.82, 0.78, 0.66)
+const WHITE := Color(0.84, 0.82, 0.76)
+const CRIMSON := Color(0.56, 0.14, 0.12)
 const BLACK_PLUME := Color(0.13, 0.11, 0.1)
 const OUTLINE := Color(0.1, 0.08, 0.06)
+const OUTLINE_DARKEN := 0.55 ## how much darker the soft outline is than the edge it borders
 const EYE := Color(0.12, 0.08, 0.06)
 
 const SKIN_LIGHT: Array[Color] = [Color(0.93, 0.75, 0.62), Color(0.88, 0.68, 0.55), Color(0.96, 0.8, 0.68)]
@@ -137,7 +138,9 @@ static func sheet(cls: UnitDef.UnitClass, faction: Color, general: bool, faction
 			var img := _frame(l, v, f, mounted).to_image()
 			atlas.blit_rect(img, whole, Vector2i(f * s.frame_size.x, v * s.frame_size.y))
 			if v == 0 and f == IDLE:
+				img.generate_mipmaps()
 				s.corpse = ImageTexture.create_from_image(img)
+	atlas.generate_mipmaps()
 	s.texture = ImageTexture.create_from_image(atlas)
 	_cache[key] = s
 	return s
@@ -163,7 +166,7 @@ static func _frame(l: Look, v: int, f: int, mounted: bool) -> PixelCanvas:
 			fallen.blit_rotated(src, Vector2(30, 1), [0.18, 0.4, 0.62][k], Vector2(30 + 2 * k, 1 - 2 * k))
 		else:
 			fallen.blit_rotated(src, Vector2(20, 1), [0.5, 1.0, 1.35][k], Vector2([22, 26, 30][k], 1))
-		fallen.add_outline(OUTLINE)
+		fallen.add_soft_outline(OUTLINE_DARKEN)
 		return fallen
 	var c := PixelCanvas.new(w, h)
 	var pose := _pose(f, mounted)
@@ -171,7 +174,7 @@ static func _frame(l: Look, v: int, f: int, mounted: bool) -> PixelCanvas:
 		_draw_mounted(c, l, v, pose)
 	else:
 		_draw_foot(c, l, v, pose)
-	c.add_outline(OUTLINE)
+	c.add_soft_outline(OUTLINE_DARKEN)
 	return c
 
 
@@ -263,8 +266,16 @@ static func _horse_legs(p: Pose, k: int, phase: Array, steps: Array) -> void:
 
 # ------------------------------------------------------------------ looks
 
+## A faction's bright map colour as cloth dyed with ancient dyes: less saturated, a little darker and warmer.
+static func dyed(c: Color) -> Color:
+	var grey := c.get_luminance()
+	var d := Color(lerpf(c.r, grey, 0.35), lerpf(c.g, grey, 0.35), lerpf(c.b, grey, 0.35)).darkened(0.12)
+	return Color(d.r * 1.03, d.g, d.b * 0.92)
+
+
 ## How a faction dresses and arms each class of soldier (264 BC).
 static func look_for(faction_id: String, cls: UnitDef.UnitClass, color: Color, general: bool) -> Look:
+	color = dyed(color)
 	var l := Look.new()
 	l.tunic = color
 	l.trim = color.darkened(0.4)

@@ -101,6 +101,25 @@ func add_outline(c: Color) -> void:
 				pixels[y * width + x] = c
 
 
+## A softer border: each empty pixel next to the figure takes a darkened copy of its neighbour's colour (a
+## "selective outline"), so edges read clearly without a hard black line around everything.
+func add_soft_outline(darken: float) -> void:
+	var copy := pixels.duplicate()
+	for y in height:
+		for x in width:
+			if copy[y * width + x].a != 0.0:
+				continue
+			var n := Color(0, 0, 0, 0)
+			for d: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+				if _opaque(copy, x + d.x, y + d.y):
+					n = copy[(y + d.y) * width + x + d.x]
+					break
+			if n.a != 0.0:
+				var c := n.darkened(darken)
+				c.a = 1.0
+				pixels[y * width + x] = c
+
+
 func _opaque(p: PackedColorArray, x: int, y: int) -> bool:
 	return x >= 0 and y >= 0 and x < width and y < height and p[y * width + x].a != 0.0
 
