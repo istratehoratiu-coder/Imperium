@@ -8,7 +8,8 @@ extends Node3D
 ## has his own pace, acceleration and a slowly drifting spot around his slot, keeps his distance from the men around
 ## him, and can only walk (or run) so fast, so a regiment starts, stops and wheels a little raggedly, like men do,
 ## and its flanks fall behind in a turn instead of sprinting. In melee the front ranks pair off with enemy soldiers
-## and fight them man to man; the men who fall are the ones fighting.
+## and fight them man to man (every man in reach joins in, so a regiment hit in the flank fights back along its side
+## and a flanking regiment wraps round); the men who fall are the ones fighting.
 ##
 ## Battle coordinates (x, z), kept in a Vector2 (x, y), map to the 3D world as (x, height, -z): the player, at
 ## negative z, is towards +Z and looks along -Z at the enemy.
@@ -25,9 +26,10 @@ const ACCEL := 2.5 ## acceleration, in multiples of the regiment's speed per sec
 const PERSONAL_SPACE := 0.62 ## in multiples of the regiment's spacing
 const WANDER := 0.14 ## how far (in spacings) a man drifts around his slot while standing
 const DUEL_DISTANCE := 1.0 ## how far apart two men fighting each other stand
-const DUEL_LEASH := 3.5 ## how far a man leaves his place in the ranks to fight
+const DUEL_LEASH := 9.0 ## how far a man leaves his place in the ranks to fight
 const PAIR_INTERVAL := 0.3 ## seconds between looks for a new opponent
-const PAIR_REACH := 7.0 ## farthest enemy a man will go for
+const PAIR_REACH := 9.0 ## farthest enemy a man will go for
+const CROWDING := 5.0 ## extra cost (distance squared) per man already fighting an enemy, to spread the fights out
 
 const GROUND := Color(0.42, 0.5, 0.3)
 const GROUND_HIGH := Color(0.56, 0.58, 0.36)
@@ -58,8 +60,9 @@ class Formation:
 	var last_slot := PackedVector2Array() ## where his slot was last frame, to march with it
 	var pace := PackedFloat32Array() ## personal speed factor, about 1
 	var phase := PackedFloat32Array() ## personal 0..1 offset for drifting and swinging
-	var foe := PackedInt32Array() ## index of the enemy soldier he fights in foe_form, or -1
-	var foe_form: Formation
+	var foe := PackedInt32Array() ## index of the enemy soldier he fights, in foe_f, or -1
+	var foe_f: Array = [] ## the Formation of each man's opponent (null when none)
+	var enemies: Array = [] ## formations in melee with this one this frame
 	var pair_timer := 0.0
 	var last_forward := Vector2.ZERO
 	var count := 0
@@ -111,6 +114,7 @@ func setup(simulation: BattleSimulation, owner: BattleScreen) -> void:
 		f.phase.resize(capacity)
 		f.foe.resize(capacity)
 		f.foe.fill(-1)
+		f.foe_f.resize(capacity)
 		for i in capacity:
 			f.pace[i] = 0.92 + 0.16 * hash01(u.id * 6151 + i * 17)
 			f.phase[i] = hash01(u.id * 3079 + i * 101)
@@ -457,6 +461,18 @@ func _process(delta: float) -> void:
 	var snap := screen.phase == BattleScreen.Phase.DEPLOY
 	var cam_right := screen.camera_right()
 	var player := sim.player()
+	# Who is in melee with whom: a regiment fights its own opponent and everyone attacking it.
+	for u: BattleUnit in _formations:
+		(_formations[u] as Formation).enemies.clear()
+	for u: BattleUnit in _formations:
+		var e := u.melee_opponent
+		if u.is_fighting() and e != null and e.is_fighting():
+			var fu: Formation = _formations[u]
+			var fe: Formation = _formations[e]
+			if not fu.enemies.has(fe):
+				fu.enemies.append(fe)
+			if not fe.enemies.has(fu):
+				fe.enemies.append(fu)
 	for u: BattleUnit in _formations:
 		var f: Formation = _formations[u]
 		_update_formation(u, f, dt, snap)
@@ -493,18 +509,19 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 			f.hgt[i] = terrain.height_at(f.pos[i])
 		return
 
-	# Who fights whom: the front ranks pair off with the enemy regiment in contact.
-	var opp: Formation = null
-	if u.status == BattleUnit.Status.MELEE and u.melee_opponent != null:
-		opp = _formations.get(u.melee_opponent)
-	if opp != f.foe_form:
-		f.foe.fill(-1)
-		f.foe_form = opp
-	if opp != null:
+	# Who fights whom: every man pairs off with a soldier of a regiment in melee with his.
+	var in_melee := not f.enemies.is_empty() and not (u.status == BattleUnit.Status.ROUTING)
+	for i in f.count:
+		if f.foe[i] >= 0:
+			var g: Formation = f.foe_f[i]
+			if not in_melee or not f.enemies.has(g) or f.foe[i] >= g.count:
+				f.foe[i] = -1
+				f.foe_f[i] = null
+	if in_melee:
 		f.pair_timer -= dt
 		if f.pair_timer <= 0.0:
 			f.pair_timer = PAIR_INTERVAL
-			_pair_off(u, f, opp)
+			_pair_off(f)
 
 	var routing := u.status == BattleUnit.Status.ROUTING
 	var run := 1.7 if u.is_running_now or routing else 1.0
@@ -520,24 +537,22 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 		if slot_vel.length() > max_speed:
 			slot_vel = slot_vel.normalized() * max_speed
 		var target := slot
-		if standing or u.status == BattleUnit.Status.MELEE:
+		if standing or in_melee:
 			var ph := f.phase[i] * TAU
 			target += Vector2(sin(_clock * 0.31 + ph), cos(_clock * 0.23 + ph * 1.7)) * (WANDER * u.spacing)
 		var j := f.foe[i]
-		if opp != null and j >= 0:
-			if j >= opp.count:
-				f.foe[i] = -1
+		if j >= 0:
+			var opp: Formation = f.foe_f[i]
+			var foe_pos := opp.pos[j]
+			var away := f.pos[i] - foe_pos
+			var gap := away.length()
+			var duel := foe_pos + (away / gap if gap > 0.05 else -u.forward) * DUEL_DISTANCE
+			if duel.distance_to(slot) > DUEL_LEASH:
+				_drop_pair(f, i)
 			else:
-				var foe_pos := opp.pos[j]
-				var away := f.pos[i] - foe_pos
-				var gap := away.length()
-				var duel := foe_pos + (away / gap if gap > 0.05 else -u.forward) * DUEL_DISTANCE
-				if duel.distance_to(slot) > DUEL_LEASH:
-					_drop_pair(f, i)
-				else:
-					target = duel
-					slot_vel = Vector2.ZERO
-					max_speed = u.speed * f.pace[i]
+				target = duel
+				slot_vel = Vector2.ZERO
+				max_speed = u.speed * f.pace[i]
 		var to := target - f.pos[i]
 		var behind := to.length()
 		var desired := slot_vel + to * SLOT_GAIN
@@ -547,8 +562,8 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 		f.vel[i] = f.vel[i].move_toward(desired, accel * f.pace[i] * dt)
 		f.pos[i] += f.vel[i] * dt
 	# Marching men keep their spacing by keeping their places; in a melee or a rout they jostle.
-	if opp != null or routing:
-		_keep_apart(u, f, opp, dt)
+	if in_melee or routing:
+		_keep_apart(u, f, dt)
 	for i in f.count:
 		f.hgt[i] = terrain.height_at(f.pos[i])
 
@@ -557,13 +572,12 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 func _pick_victim(u: BattleUnit, f: Formation) -> int:
 	if u.status == BattleUnit.Status.ROUTING or not u.is_active():
 		return f.count - 1
-	if f.foe_form != null:
-		var fighting: Array[int] = []
-		for i in f.count:
-			if f.foe[i] >= 0:
-				fighting.append(i)
-		if not fighting.is_empty():
-			return fighting[sim.rng.randi_range(0, fighting.size() - 1)]
+	var fighting: Array[int] = []
+	for i in f.count:
+		if f.foe[i] >= 0:
+			fighting.append(i)
+	if not fighting.is_empty():
+		return fighting[sim.rng.randi_range(0, fighting.size() - 1)]
 	return sim.rng.randi_range(0, mini(f.count, u.files * 2) - 1)
 
 
@@ -579,55 +593,73 @@ func _remove_soldier(f: Formation, victim: int) -> void:
 		f.pace[victim] = f.pace[last]
 		f.phase[victim] = f.phase[last]
 		f.foe[victim] = f.foe[last]
-		for g: Formation in _formations.values():
-			if g.foe_form == f:
-				for k in g.count:
-					if g.foe[k] == last:
-						g.foe[k] = victim
+		f.foe_f[victim] = f.foe_f[last]
+		for g: Formation in f.enemies:
+			for k in g.count:
+				if g.foe[k] == last and g.foe_f[k] == f:
+					g.foe[k] = victim
 	f.foe[last] = -1
+	f.foe_f[last] = null
 	f.count -= 1
 
 
 ## Ends soldier i's fight, and his opponent's if he was fighting him back.
 func _drop_pair(f: Formation, i: int) -> void:
 	f.foe[i] = -1
-	for g: Formation in _formations.values():
-		if g.foe_form == f:
-			for k in g.count:
-				if g.foe[k] == i:
-					g.foe[k] = -1
+	f.foe_f[i] = null
+	for g: Formation in f.enemies:
+		for k in g.count:
+			if g.foe[k] == i and g.foe_f[k] == f:
+				g.foe[k] = -1
+				g.foe_f[k] = null
 
 
-## Front-rank men without an opponent pick the nearest enemy soldier, preferring one nobody is fighting yet.
-func _pair_off(u: BattleUnit, f: Formation, opp: Formation) -> void:
-	var taken := {}
+## Every man without an opponent picks the nearest enemy soldier in reach, preferring one few others are fighting, so
+## the fights spread along the whole line of contact (front, flanks and rear) instead of bunching up.
+func _pair_off(f: Formation) -> void:
+	var crowd := {} # Formation -> PackedInt32Array: how many men already fight each enemy soldier
+	for g: Formation in f.enemies:
+		var counts := PackedInt32Array()
+		counts.resize(g.count)
+		for k in g.count:
+			if g.foe[k] >= 0 and g.foe_f[k] == f:
+				counts[k] += 1
+		crowd[g] = counts
 	for i in f.count:
-		if f.foe[i] >= 0:
-			taken[f.foe[i]] = true
-	var front := mini(f.count, u.files * 2)
-	for i in front:
+		var j := f.foe[i]
+		if j >= 0 and crowd.has(f.foe_f[i]):
+			var counts: PackedInt32Array = crowd[f.foe_f[i]]
+			counts[j] += 1
+			crowd[f.foe_f[i]] = counts
+	for i in f.count:
 		if f.foe[i] >= 0:
 			continue
 		var best := -1
+		var best_g: Formation = null
 		var best_score := PAIR_REACH * PAIR_REACH
 		var p := f.pos[i]
-		for j in opp.count:
-			var d := p.distance_squared_to(opp.pos[j])
-			if taken.has(j):
-				d += 6.0
-			if d < best_score:
-				best_score = d
-				best = j
+		for g: Formation in f.enemies:
+			var counts: PackedInt32Array = crowd[g]
+			for k in g.count:
+				var d := p.distance_squared_to(g.pos[k]) + counts[k] * CROWDING
+				if d < best_score:
+					best_score = d
+					best = k
+					best_g = g
 		if best < 0:
 			continue
 		f.foe[i] = best
-		taken[best] = true
-		if opp.foe_form == f and opp.foe[best] < 0:
-			opp.foe[best] = i # he fights back
+		f.foe_f[i] = best_g
+		var c: PackedInt32Array = crowd[best_g]
+		c[best] += 1
+		crowd[best_g] = c
+		if best_g.foe[best] < 0 and best_g.enemies.has(f):
+			best_g.foe[best] = i # he fights back
+			best_g.foe_f[best] = f
 
 
 ## Men push apart from friends (and, in melee, enemies) who stand too close.
-func _keep_apart(u: BattleUnit, f: Formation, opp: Formation, dt: float) -> void:
+func _keep_apart(u: BattleUnit, f: Formation, dt: float) -> void:
 	var min_d := PERSONAL_SPACE * u.spacing
 	var cell := maxf(min_d, 0.5)
 	var grid := {}
@@ -656,16 +688,18 @@ func _keep_apart(u: BattleUnit, f: Formation, opp: Formation, dt: float) -> void
 					var shove := n * (min_d - l) * 0.5
 					push[i] += shove
 					push[k] -= shove
-	if opp != null:
-		var enemy_d := DUEL_DISTANCE * 0.8
-		for i in mini(f.count, u.files * 2):
-			var j := f.foe[i]
-			if j < 0 or j >= opp.count:
-				continue
-			var d := f.pos[i] - opp.pos[j]
-			var l := d.length()
-			if l < enemy_d and l > 0.001:
-				push[i] += d / l * (enemy_d - l)
+	var enemy_d := DUEL_DISTANCE * 0.8
+	for i in f.count:
+		var j := f.foe[i]
+		if j < 0:
+			continue
+		var opp: Formation = f.foe_f[i]
+		if j >= opp.count:
+			continue
+		var d := f.pos[i] - opp.pos[j]
+		var l := d.length()
+		if l < enemy_d and l > 0.001:
+			push[i] += d / l * (enemy_d - l)
 	var rate := minf(1.0, 8.0 * dt)
 	for i in f.count:
 		f.pos[i] += push[i] * rate
@@ -704,17 +738,20 @@ func _reassign_slots(u: BattleUnit, f: Formation) -> void:
 		f.phase[s] = phase[i]
 		f.last_slot[s] = _slot(u, s, n)
 	# Pairings refer to old places: let everyone involved find his man again.
-	f.foe.fill(-1)
-	for g: Formation in _formations.values():
-		if g.foe_form == f:
-			g.foe.fill(-1)
+	for i in n:
+		f.foe[i] = -1
+		f.foe_f[i] = null
+	for g: Formation in f.enemies:
+		for k in g.count:
+			if g.foe_f[k] == f:
+				g.foe[k] = -1
+				g.foe_f[k] = null
 
 
 ## Copies the soldiers' positions into the MultiMesh: each stands on the ground, bobbing while on the move.
 func _write_formation(u: BattleUnit, f: Formation, cam_right: Vector2) -> void:
 	# Sprites are drawn facing right on screen; each man is mirrored when he faces left as seen by the camera: towards
 	# his opponent, where he walks when on the move, else the regiment's way.
-	var opp := f.foe_form
 	var walk_speed := u.speed * 0.35
 	var buf := f.buffer
 	for i in f.count:
@@ -724,8 +761,9 @@ func _write_formation(u: BattleUnit, f: Formation, cam_right: Vector2) -> void:
 		var speed := v.length()
 		var lift := 0.0
 		var face := u.forward
-		var j := f.foe[i] if opp != null else -1
-		if j >= 0 and j < opp.count:
+		var j := f.foe[i]
+		var opp: Formation = f.foe_f[i] if j >= 0 else null
+		if opp != null and j < opp.count:
 			# Swing at him: a quick lunge now and then, each man in his own rhythm.
 			var to_foe := opp.pos[j] - p
 			face = to_foe

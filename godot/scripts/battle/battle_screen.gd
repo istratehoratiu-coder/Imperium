@@ -11,6 +11,7 @@ const STEP := 0.1
 const PATH_POINT_SPACING := 2.5
 const MIN_PATH_LENGTH := 5.0
 const DOUBLE_CLICK_TIME := 0.3
+const DRAG_THRESHOLD := 8.0 ## pixels the mouse must travel with a button held before it counts as a drag
 const PAN_SPEED := 1.1 ## fraction of the camera distance per second
 const EDGE_PAN_MARGIN := 6.0 ## pixels from the window edge where the camera starts to pan
 const ZOOM_STEP := 1.15
@@ -46,6 +47,13 @@ var _rotating := false
 var _visibility_timer := 0.0
 var _last_click_time := -1.0
 var _last_click_screen := Vector2.ZERO
+# Right button: a click gives an order, a drag draws a path (or pans the camera when there is no one to order).
+var _right_order := false ## the right button went down with a commandable unit selected
+var _right_dragged := false
+var _right_press_screen := Vector2.ZERO
+var _right_press_ground: Variant = null
+var _last_right_time := -1.0
+var _last_right_screen := Vector2.ZERO
 var _result_sent := false
 
 
@@ -270,11 +278,11 @@ func _ground_point() -> Variant:
 	return view.ray_to_ground(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 
 
-## Dragging a unit during deployment, or drawing a path in battle, while the left button is held.
+## Dragging a unit during deployment (left button), or drawing a path in battle (right button), while held.
 func _update_mouse_drag() -> void:
 	if phase == Phase.ENDED:
 		return
-	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT if _drawing_path else MOUSE_BUTTON_LEFT)
 	var hit: Variant = _ground_point()
 	if hit == null:
 		if not held:
@@ -309,13 +317,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			_zoom(ZOOM_STEP)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			_panning = mb.pressed
+			_handle_right_button(mb)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_rotating = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and phase != Phase.ENDED:
 			_handle_left_press(mb)
 	elif event is InputEventMouseMotion:
-		var rel := (event as InputEventMouseMotion).relative
+		var motion := event as InputEventMouseMotion
+		var rel := motion.relative
+		if _right_order and not _right_dragged and motion.position.distance_to(_right_press_screen) > DRAG_THRESHOLD:
+			_right_dragged = true
+			_start_right_drag()
 		if _panning:
 			# Drag the ground: the world follows the mouse.
 			var k := camera_distance * 0.0016
@@ -372,30 +384,69 @@ func _handle_left_press(mb: InputEventMouseButton) -> void:
 	_handle_battle_click(clicked, point, double_click)
 
 
-## In battle: click your unit to select it. With a unit (or the general) selected: click an enemy to attack it,
-## or press on the ground and drag to draw the path (a plain click goes straight there). Double-click = run.
-func _handle_battle_click(clicked: BattleUnit, point: Vector2, double_click: bool) -> void:
+## In battle the left button selects: click one of your units to select it, the ground to clear the selection.
+func _handle_battle_click(clicked: BattleUnit, _point: Vector2, _double_click: bool) -> void:
 	if clicked != null and clicked.side == sim.player():
 		select(clicked)
+	elif clicked == null:
+		select(null)
+
+
+## Right button with a unit selected: click an enemy to attack it, click the ground to go there, or press on the
+## ground and drag to draw the path. Double-click runs. With nothing to command, right-drag pans the camera.
+func _handle_right_button(mb: InputEventMouseButton) -> void:
+	if mb.pressed:
+		_right_dragged = false
+		_right_press_screen = mb.position
+		_right_order = phase != Phase.ENDED and can_command(selected)
+		_right_press_ground = _ground_point() if _right_order else null
+		_panning = not _right_order
 		return
+	_panning = false
+	var was_order := _right_order
+	_right_order = false
+	if not was_order or _right_dragged:
+		return # a pan, or a path (finished when the button came up, in _update_mouse_drag)
+	var now := Time.get_ticks_msec() / 1000.0
+	var double_click := now - _last_right_time < DOUBLE_CLICK_TIME and mb.position.distance_to(_last_right_screen) < 12.0
+	_last_right_time = now
+	_last_right_screen = mb.position
+	if _right_press_ground == null:
+		return
+	var point: Vector2 = _right_press_ground
 	var u := selected
-	if u == null or not sim.is_commandable(u):
-		if clicked == null:
-			select(null)
+	if phase == Phase.DEPLOY:
+		order_move_from_map(point)
 		return
-	if clicked != null: # enemy
+	var clicked := sim.unit_at(point, 2.5)
+	if clicked != null and (clicked.side == sim.player() or not sim.can_see(sim.player(), clicked)):
+		clicked = null
+	if clicked != null:
 		var order := BattleUnit.Order.FLANK if u.order == BattleUnit.Order.FLANK and not u.is_general else BattleUnit.Order.ATTACK
 		sim.set_order(u, order, clicked)
-		if double_click:
-			u.running = true
-		hud.on_selection_changed()
+	else:
+		sim.move_to(u, point)
+	if double_click:
+		u.running = true
+	hud.on_selection_changed()
+
+
+## The right button was dragged: draw a path in battle when it started on open ground, else pan the camera.
+func _start_right_drag() -> void:
+	var u := selected
+	if phase != Phase.FIGHT or _right_press_ground == null or not can_command(u):
+		_panning = true
 		return
-	# Start drawing a path from the unit to the cursor.
+	var start: Vector2 = _right_press_ground
+	var on := sim.unit_at(start, 2.5)
+	if on != null and on.side != sim.player() and sim.can_see(sim.player(), on):
+		_panning = true
+		return
 	_drawing_path = true
-	preview_running = u.running or double_click
+	preview_running = u.running
 	path_preview.clear()
 	path_preview.append(u.position)
-	path_preview.append(point)
+	path_preview.append(start)
 
 
 func _finish_path() -> void:

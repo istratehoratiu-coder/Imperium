@@ -121,8 +121,8 @@ func _build() -> void:
 	var dbox := UiKit.vbox(8)
 	_deploy_panel.add_child(dbox)
 	dbox.add_child(UiKit.label("Desfășurare", "Title"))
-	dbox.add_child(UiKit.label("Trage unitățile în zona verde. Selectează o unitate și alege-i ordinul inițial. " +
-		"Generalul (G) rămâne mereu sub controlul tău; în luptă poți da ordine doar unităților din cercul lui galben.\n" +
+	dbox.add_child(UiKit.label("Trage unitățile în zona verde. Selectează o unitate și alege-i ordinul inițial " +
+		"(altfel așteaptă ordine pe loc). Poți comanda orice unitate oricând; cele din cercul galben al generalului au moral mai bun.\n" +
 		"Vezi doar inamicii pe care îi zărește măcar una din unitățile tale: dealurile și pădurile ascund. " +
 		"De pe deal, arcașii și praștierii bat mai departe.", "", true))
 	dbox.add_child(UiKit.button("Începe bătălia (Enter)", screen.start_battle))
@@ -174,8 +174,8 @@ func _build() -> void:
 	_unit_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_unit_bar)
 
-	var help := UiKit.label("Click: selectează · click pe inamic: atacă · trage pe teren: desenează drumul · dublu-click / R: fugă · G: general   ·   " +
-		"WASD / marginea ecranului / click dreapta + trage: cameră · Q/E sau rotița apăsată: rotește · rotiță: zoom · click pe hartă: mută camera   ·   1/2/3: viteză", "Muted")
+	var help := UiKit.label("Click: selectează · click dreapta pe inamic: atacă · click dreapta pe teren: mergi acolo · trage cu dreapta: desenează drumul · dublu-click / R: fugă · G: general   ·   " +
+		"WASD / marginea ecranului / trage cu dreapta fără unitate: cameră · Q/E sau rotița apăsată: rotește · rotiță: zoom · click pe hartă: mută camera   ·   1/2/3: viteză", "Muted")
 	help.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	help.offset_top = -26
 	help.offset_bottom = -6
@@ -378,15 +378,15 @@ func _refresh_order_panel() -> void:
 
 	var can := screen.can_command(u)
 	if u.is_general:
-		_order_command.text = "Trage pe teren: desenează drumul generalului · click pe un inamic: atacă-l. Unitățile din cercul galben primesc ordine și au moral mai bun."
+		_order_command.text = "Click dreapta pe un inamic: atacă-l · pe teren: mergi acolo · trage cu dreapta: desenează drumul. Unitățile din cercul galben au moral mai bun."
 	elif screen.phase == BattleScreen.Phase.DEPLOY:
-		_order_command.text = "Alege ordinul cu care pornește unitatea în bătălie."
+		_order_command.text = "Alege ordinul cu care pornește unitatea în bătălie (altfel așteaptă pe loc). Click dreapta pe teren o mută acolo."
 	elif can:
-		_order_command.text = "În raza generalului: poți da ordine. Click pe un inamic = atac · trage pe teren = desenează drumul · dublu-click = fugă."
-	elif not sim.player().general_alive():
-		_order_command.text = "Generalul a căzut: unitatea urmează ultimul ordin."
+		var morale_note := "În raza generalului: moral mai bun." if u.near_general else \
+			("Generalul a căzut." if not sim.player().general_alive() else "Departe de general: fără bonus de moral.")
+		_order_command.text = morale_note + " Click dreapta pe inamic = atac · pe teren = mergi acolo · trage cu dreapta = drum · dublu-click = fugă."
 	else:
-		_order_command.text = "În afara razei generalului: urmează ultimul ordin. Apropie generalul ca să-i dai ordine noi."
+		_order_command.text = "Unitatea nu mai luptă."
 
 	UiKit.clear(_order_buttons)
 	# Pace: walking keeps stamina, running is faster and gives a charge but tires the men.
