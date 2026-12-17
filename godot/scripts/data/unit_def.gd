@@ -26,6 +26,9 @@ enum UnitClass { LIGHT_INFANTRY, HEAVY_INFANTRY, SPEARMEN, MISSILE, CAVALRY }
 @export var defense := 10
 ## Morale 0-100: when it breaks, the unit routs.
 @export_range(0, 100) var morale := 60
+## Drill and training 0-100: how well the men keep together as one body (cohesion). Sets how far cohesion can
+## fall (its floor) and how fast the ranks re-form. Drilled professionals are high, tribal warbands low.
+@export_range(0, 100) var discipline := 50
 ## Battlefield movement speed (units per second).
 @export var speed := 2.0
 ## 0 = melee only.

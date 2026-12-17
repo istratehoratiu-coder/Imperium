@@ -5,10 +5,15 @@ extends RefCounted
 
 const THINK_INTERVAL := 1.0
 const DEFENDER_ADVANCE_TIME := 120.0
+const REFORM_SAFE_DISTANCE := 30.0 ## halt to re-form only with no enemy this close
+const REFORM_UNTIL := 50.0 ## cohesion at which a halted regiment moves on
+const MAX_REFORM_TIME := 12.0
 
 var _sim: BattleSimulation
 var _side: BattleSide
 var _timer := 0.0
+## Regiments halted to re-form their ranks (BattleUnit -> battle time they stopped).
+var _reforming := {}
 
 
 func _init(sim: BattleSimulation, side: BattleSide) -> void:
@@ -30,6 +35,8 @@ func update(dt: float) -> void:
 	for u in _side.units:
 		if not u.is_fighting() or u.is_general:
 			continue
+		if _reform(u):
+			continue
 		# Holding infantry goes forward when the enemy gets close, or when waiting has gone on too long.
 		if u.order == BattleUnit.Order.HOLD and u.unit_class != UnitDef.UnitClass.MISSILE:
 			var e := _sim.nearest_enemy(u)
@@ -40,6 +47,24 @@ func update(dt: float) -> void:
 			_sim.set_order(u, BattleUnit.Order.ATTACK)
 
 	_update_general()
+
+
+## A disordered regiment out of contact halts to dress its ranks before going back in. Returns true while it does.
+func _reform(u: BattleUnit) -> bool:
+	if _reforming.has(u):
+		var waited: float = _sim.time - _reforming[u]
+		var e := _sim.nearest_enemy(u, REFORM_SAFE_DISTANCE * 0.5)
+		if u.melee_opponent != null or u.cohesion >= REFORM_UNTIL or waited > MAX_REFORM_TIME or e != null:
+			_reforming.erase(u)
+			_sim.set_order(u, BattleSimulation.default_order(u, true))
+			return false
+		return true
+	if u.melee_opponent == null and u.cohesion_band() == BattleUnit.Band.LOW and u.order != BattleUnit.Order.HOLD \
+			and _sim.nearest_enemy(u, REFORM_SAFE_DISTANCE) == null:
+		_reforming[u] = _sim.time
+		_sim.set_order(u, BattleUnit.Order.HOLD)
+		return true
+	return false
 
 
 func _update_general() -> void:

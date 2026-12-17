@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_line_of_sight_battle()
 	_test_wheeling()
 	_test_command_and_flanking()
+	_test_cohesion()
 	_test_soldier_sprites()
 	_test_ui_icons()
 	print("\n%d passed, %d failed" % [_passed, _failed])
@@ -364,6 +365,130 @@ func _test_command_and_flanking() -> void:
 	a.position = Vector2(e.half_width() + 3.0, 0.0)
 	sim._enter_melee(a, e)
 	_check(e.morale <= morale_before - BattleSimulation.FLANK_SHOCK + 0.01, "a flank attack costs morale")
+	sim.dispose()
+	m.free()
+
+
+func _test_cohesion() -> void:
+	var db := DefaultData.create(false)
+	var drilled: UnitDef = null
+	for d in db.units:
+		if d.id == "Macedonia_Phalangites":
+			drilled = d
+	var warband: UnitDef = null
+	for d in db.units:
+		if d.id == "Gauls_Warband":
+			warband = d
+	_check(drilled.discipline > warband.discipline, "phalangites are more disciplined than a warband")
+
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	m.select_army(s.armies_of(s.player)[0])
+	m.move_selected_army(_province(s, "cisalpina"))
+	var sim := BattleSimulation.new(m.make_battle_request(m.pending_battle))
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	var a: BattleUnit = null
+	for p in sim.player().units:
+		if not p.is_general and not p.is_cavalry() and p.unit_class != UnitDef.UnitClass.MISSILE:
+			a = p
+			break
+	var e: BattleUnit = null
+	for p in sim.enemy().units:
+		if not p.is_general:
+			e = p
+			break
+	_check(a.cohesion == 100.0 and a.cohesion_band() == BattleUnit.Band.HIGH, "regiments start in closed ranks")
+
+	# Marching loosens the ranks; running loosens them more.
+	var drops := []
+	for run in [false, true]:
+		a.position = Vector2(-150.0, -150.0)
+		a.forward = Vector2(0.0, 1.0)
+		a.cohesion = 100.0
+		a.stamina = 100.0
+		sim.move_to(a, Vector2(-150.0, -60.0))
+		a.running = run
+		for k in 20:
+			sim._update_unit(a, 0.1)
+		drops.append(100.0 - a.cohesion)
+	a.running = false
+	_check(drops[0] > 0.0 and drops[1] > drops[0], "cohesion drains walking (%.2f) and more running (%.2f)" % drops)
+
+	# Standing still re-forms the ranks.
+	a.cohesion = 40.0
+	sim.set_order(a, BattleUnit.Order.HOLD)
+	for k in 30:
+		sim._update_unit(a, 0.1)
+	_check(a.cohesion > 45.0, "a holding regiment re-forms (%.1f)" % a.cohesion)
+
+	# Never below the floor, which depends on discipline.
+	a.cohesion = a.cohesion_floor() + 1.0
+	BattleSimulation.lose_cohesion(a, 50.0)
+	_check(is_equal_approx(a.cohesion, a.cohesion_floor()), "cohesion stops at its floor")
+	var d_before := a.discipline
+	a.discipline = 0
+	var low_floor := a.cohesion_floor()
+	a.discipline = 100
+	_check(a.cohesion_floor() > low_floor, "discipline raises the cohesion floor")
+	a.discipline = d_before
+
+	# Loose ranks fight worse.
+	e.position = Vector2(0.0, 0.0)
+	e.forward = Vector2(0.0, -1.0)
+	a.position = Vector2(0.0, -e.half_depth() - a.half_depth())
+	a.forward = Vector2(0.0, 1.0)
+	a.charge_time = 0.0
+	a.melee_opponent = e
+	var hurt := []
+	for coh in [100.0, 0.0]:
+		a.cohesion = coh
+		e.men = e.max_men
+		e.damage_taken = 0.0
+		sim._apply_melee(a, 1.0)
+		hurt.append((e.max_men - e.men) * e.health_per_man + e.damage_taken)
+	_check(hurt[1] < hurt[0] * 0.9, "low cohesion lowers melee damage (%.1f vs %.1f)" % [hurt[1], hurt[0]])
+
+	# The heavier body pushes the lighter one back: +5 morale for the winner, -5 for the loser, once.
+	a.cohesion = 100.0
+	a.men = a.max_men
+	e.cohesion = 0.0
+	e.men = 20
+	a.status = BattleUnit.Status.MELEE
+	e.status = BattleUnit.Status.MELEE
+	a.melee_opponent = e
+	e.melee_opponent = a
+	a.morale = 50.0
+	e.morale = 50.0
+	var e_start := e.position
+	sim._update_pushing(0.5)
+	_check(is_equal_approx(a.morale, 55.0) and is_equal_approx(e.morale, 45.0), "push: +5 morale to the pusher, -5 to the pushed")
+	_check(e.position.y > e_start.y, "the lighter regiment gives ground")
+	sim._update_pushing(0.5)
+	_check(is_equal_approx(a.morale, 55.0) and is_equal_approx(e.morale, 45.0), "push morale swing is not repeated")
+	sim._disengage(a)
+
+	# A regiment that breaks in good order rallies; a disordered one is shattered.
+	a.position = Vector2(-150.0, -60.0)
+	a.cohesion = 90.0
+	sim._rout(a)
+	_check(a.rout_kind == BattleUnit.RoutKind.BROKEN_SHORT and a.cohesion_text() == "Rupt (scurt)", "high cohesion: broken (short)")
+	sim.time = a.rally_time + 0.1
+	sim._update_unit(a, 0.1)
+	_check(a.status == BattleUnit.Status.READY and a.order == BattleUnit.Order.HOLD and is_equal_approx(a.morale, BattleSimulation.RALLY_MORALE),
+		"a broken regiment rallies when not pursued")
+	_check(sim.log.any(func(l: String) -> bool: return l.ends_with("se regrupează!")), "rally is logged")
+	a.discipline = 0
+	a.cohesion = 50.0
+	sim._rout(a)
+	_check(a.rout_kind == BattleUnit.RoutKind.BROKEN_LONG, "medium cohesion: broken (long)")
+	a.status = BattleUnit.Status.READY
+	a.cohesion = 10.0
+	sim._rout(a)
+	_check(a.rout_kind == BattleUnit.RoutKind.SHATTERED and a.cohesion_text() == "Spulberat", "low cohesion: shattered")
+	sim.time += 100.0
+	sim._update_unit(a, 0.1)
+	_check(a.status == BattleUnit.Status.ROUTING or a.status == BattleUnit.Status.FLED, "a shattered regiment never rallies")
 	sim.dispose()
 	m.free()
 

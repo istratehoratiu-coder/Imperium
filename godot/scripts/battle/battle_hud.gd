@@ -13,6 +13,7 @@ const GENERAL_COLOR := Color(0.95, 0.8, 0.3)
 const MEN_COLOR := Color8(217, 164, 65)
 const MORALE_COLOR := Color8(120, 170, 230)
 const STAMINA_COLOR := Color8(140, 200, 90)
+const COHESION_COLOR := Color8(200, 140, 210)
 
 var screen: BattleScreen
 var sim: BattleSimulation
@@ -35,7 +36,7 @@ var _order_status: Label
 var _order_command: Label
 var _order_buttons: HFlowContainer
 var _unit_bar: HFlowContainer
-var _cards := {} # BattleUnit -> {card, info, men, morale, stamina, state}
+var _cards := {} # BattleUnit -> {card, info, men, morale, stamina, cohesion, state}
 var _tags: _TagLayer
 var _minimap: BattleMinimap
 var _result_overlay: ColorRect
@@ -299,9 +300,11 @@ func _build_cards() -> void:
 		var men := _bar(MEN_COLOR, 5)
 		var morale := _bar(MORALE_COLOR, 5)
 		var stamina := _bar(STAMINA_COLOR, 5)
+		var cohesion := _bar(COHESION_COLOR, 5)
 		box.add_child(men)
 		box.add_child(morale)
 		box.add_child(stamina)
+		box.add_child(cohesion)
 		var state := UiKit.label("", "Muted")
 		box.add_child(state)
 		var unit := u
@@ -309,7 +312,7 @@ func _build_cards() -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				screen.select(unit))
 		_unit_bar.add_child(card)
-		_cards[u] = {"card": card, "info": info, "men": men, "morale": morale, "stamina": stamina, "state": state}
+		_cards[u] = {"card": card, "info": info, "men": men, "morale": morale, "stamina": stamina, "cohesion": cohesion, "state": state}
 	_update_cards()
 
 
@@ -320,7 +323,8 @@ func _update_cards() -> void:
 		(c.men as ProgressBar).value = 100.0 * u.men / maxi(1, u.start_men)
 		(c.morale as ProgressBar).value = clampf(u.morale, 0.0, 100.0)
 		(c.stamina as ProgressBar).value = u.stamina
-		(c.state as Label).text = status_text(u)
+		(c.cohesion as ProgressBar).value = u.cohesion
+		(c.state as Label).text = status_text(u) + ("\n" + cohesion_label(u) if u.is_active() else "")
 		var card: PanelContainer = c.card
 		card.add_theme_stylebox_override("panel", UiKit.card_style(screen.selected == u))
 		var out := u.is_fighting() and screen.phase == BattleScreen.Phase.FIGHT and not sim.is_commandable(u)
@@ -334,6 +338,13 @@ static func status_text(u: BattleUnit) -> String:
 		BattleUnit.Status.ROUTING: return "Fuge!"
 		BattleUnit.Status.MELEE: return "În luptă"
 	return order_name(u.order) + (" · fugă" if u.running else "")
+
+
+## "Coeziune: Ridicată / Medie / Scăzută", or how a rout will end ("Rupt (scurt)", "Rupt (lung)", "Spulberat").
+static func cohesion_label(u: BattleUnit) -> String:
+	if u.status == BattleUnit.Status.ROUTING:
+		return u.cohesion_text()
+	return "Coeziune: %s" % u.cohesion_text()
 
 
 static func fatigue_text(u: BattleUnit) -> String:
@@ -371,10 +382,10 @@ func _refresh_order_panel() -> void:
 		return
 	_order_title.text = "General %s" % u.name if u.is_general else u.name
 	var cls := "Garda generalului" if u.is_general else UnitDef.class_name_ro(u.unit_class)
-	_order_status.text = "%s  ·  %d oameni  ·  moral %d  ·  %s%s\nStamina %d (%s)" % [
+	_order_status.text = "%s  ·  %d oameni  ·  moral %d  ·  %s%s\nStamina %d (%s)  ·  Coeziune %d: %s (disciplină %d)" % [
 		cls, u.men, roundi(maxf(0.0, u.morale)), status_text(u),
 		"  ·  muniție %d" % u.ammo if u.missile_range > 0.0 else "",
-		roundi(u.stamina), fatigue_text(u)]
+		roundi(u.stamina), fatigue_text(u), roundi(u.cohesion), u.cohesion_text(), u.discipline]
 
 	var can := screen.can_command(u)
 	if u.is_general:

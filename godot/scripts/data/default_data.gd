@@ -13,6 +13,22 @@ const SEA_LINKS := [
 	["aegyptus", "syria"],
 ]
 
+## Discipline (0-100) per unit id: drilled professionals keep their ranks, tribal warbands and levies are unruly.
+## Units not listed get a value from their class (see _class_discipline).
+const DISCIPLINE := {
+	"Rome_Velites": 45, "Rome_Hastati": 70, "Rome_Principes": 80, "Rome_Triarii": 85, "Rome_Equites": 55,
+	"Carthage_BalearicSlingers": 45, "Carthage_IberianInfantry": 40, "Carthage_LibyanSpearmen": 65,
+	"Carthage_SacredBand": 85, "Carthage_NumidianCavalry": 35,
+	"Gauls_Skirmishers": 35, "Gauls_Warband": 20, "Gauls_SpearWarriors": 30, "Gauls_ChosenSwordsmen": 55,
+	"Gauls_NobleCavalry": 40,
+	"Macedonia_Peltasts": 45, "Macedonia_Thureophoroi": 55, "Macedonia_Phalangites": 80, "Macedonia_Hypaspists": 85,
+	"Macedonia_Companions": 75,
+	"Seleucid_SyrianArchers": 40, "Seleucid_Thureophoroi": 50, "Seleucid_Phalanx": 75, "Seleucid_Argyraspides": 85,
+	"Seleucid_Cataphracts": 80,
+	"Egypt_NubianArchers": 45, "Egypt_EgyptianInfantry": 30, "Egypt_Phalanx": 70, "Egypt_RoyalGuard": 80,
+	"Egypt_Cavalry": 55,
+}
+
 
 static func create(with_links := true) -> GameDatabase:
 	var db := GameDatabase.new()
@@ -167,6 +183,14 @@ static func _building(db: GameDatabase, id: String, name: String, desc: String, 
 	return b
 
 
+static func _class_discipline(cls: UnitDef.UnitClass) -> int:
+	match cls:
+		UnitDef.UnitClass.HEAVY_INFANTRY: return 70
+		UnitDef.UnitClass.SPEARMEN: return 60
+		UnitDef.UnitClass.MISSILE: return 45
+	return 50
+
+
 static func _unit(db: GameDatabase, id: String, name: String, cls: UnitDef.UnitClass, cost: int, upkeep: int,
 		men: int, hp: int, attack: int, defense: int, morale: int, speed: float, missile_range: float,
 		requires: BuildingDef, desc: String) -> UnitDef:
@@ -182,6 +206,7 @@ static func _unit(db: GameDatabase, id: String, name: String, cls: UnitDef.UnitC
 	u.attack = attack
 	u.defense = defense
 	u.morale = morale
+	u.discipline = int(DISCIPLINE.get(id, _class_discipline(cls)))
 	u.speed = speed
 	u.missile_range = missile_range
 	u.required_building = requires
