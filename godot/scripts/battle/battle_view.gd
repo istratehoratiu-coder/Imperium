@@ -60,6 +60,10 @@ const DEPLOY_ZONE := Color(0.55, 0.85, 0.4, 0.28)
 const DEPLOY_EDGE := Color(0.8, 0.95, 0.6, 0.9)
 const COMMAND_RING := Color(1.0, 0.85, 0.3, 0.85)
 const SELECTION := Color(0.4, 1.0, 0.4)
+const MISSILE_TRAIL := Color(0.92, 0.9, 0.82)
+const REACH := Color(1.0, 0.78, 0.3, 0.85)
+const TRAIL_STEPS := 6
+const TRAIL_SPAN := 0.07 ## how far back along its flight (fraction of the flight) an arrow's trail reaches
 const MISSILE := Color(0.15, 0.11, 0.08)
 const WALK_PATH := Color(0.95, 0.92, 0.8)
 const RUN_PATH := Color(1.0, 0.55, 0.15)
@@ -509,6 +513,7 @@ func _build_overlays() -> void:
 	_volley_material = StandardMaterial3D.new()
 	_volley_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_volley_material.vertex_color_use_as_albedo = true
+	_volley_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_volleys = ImmediateMesh.new()
 	var vnode := MeshInstance3D.new()
 	vnode.mesh = _volleys
@@ -1123,6 +1128,7 @@ func _draw_overlays() -> void:
 			_ring(s.position, maxf(s.half_width(), s.half_depth()) + 2.0, SELECTION, 0.6)
 	_draw_paths()
 	_draw_placement()
+	_draw_reach()
 
 	_overlay.clear_surfaces()
 	if _ov_verts.is_empty():
@@ -1208,11 +1214,28 @@ func _ribbon(points: Array, col: Color, width: float) -> void:
 			_ov_colors.append(col)
 
 
+## The reach of each selected missile unit: an outline on the ground, pushed out over low ground and pulled in
+## towards hills (shooting downhill carries farther). Recomputed only when the unit moves.
+var _reach_cache := {} # BattleUnit -> [position, PackedVector2Array]
+
+func _draw_reach() -> void:
+	for u in screen.selection:
+		if not u.is_fighting() or not u.can_shoot():
+			continue
+		var cached: Array = _reach_cache.get(u, [])
+		if cached.is_empty() or (cached[0] as Vector2).distance_to(u.position) > 0.75:
+			cached = [u.position, sim.reach_outline(u)]
+			_reach_cache[u] = cached
+		_ribbon(Array(cached[1]), REACH, 0.55)
+
+
+## Volleys in flight: each arrow follows its arc smoothly between simulation steps and leaves a fading trail.
 func _draw_volleys() -> void:
 	_volleys.clear_surfaces()
 	var started := false
+	var now := screen.smooth_time()
 	for v in sim.volleys:
-		var k := (sim.time - v.time) / 1.2
+		var k := (now - v.time) / 1.2
 		if k < 0.0 or k > 1.0:
 			continue
 		if not v.shooter_seen and k < 0.55:
@@ -1228,16 +1251,36 @@ func _draw_volleys() -> void:
 			_volleys.surface_begin(Mesh.PRIMITIVE_LINES, _volley_material)
 			started = true
 		for i in v.count:
-			var spread := (hash01(i * 13 + int(v.time * 10.0)) - 0.5) * 6.0
-			var p := from.lerp(to, k) + side * spread + Vector3(0.0, sin(k * PI) * arc, 0.0)
-			var slope := cos(k * PI) * arc * PI / length
+			var h := hash01(i * 13 + int(v.time * 10.0))
+			var spread := (h - 0.5) * 6.0
+			var ki := clampf(k + (h - 0.5) * 0.04, 0.0, 1.0) # arrows of a volley don't fly in perfect step
+			var p := _arrow_point(from, to, side * spread, arc, ki)
+			var slope := cos(ki * PI) * arc * PI / length
 			var heading := (dir + Vector3(0.0, slope, 0.0)).normalized()
+			# Trail: short segments back along the arc, fading out.
+			var prev := p - heading * 0.7
+			var hidden_from := 0.55 if not v.shooter_seen else 0.0
+			for t in TRAIL_STEPS:
+				var kb := ki - TRAIL_SPAN * float(t + 1) / TRAIL_STEPS
+				if kb < hidden_from:
+					break
+				var q := _arrow_point(from, to, side * spread, arc, kb)
+				var fade := 0.45 * (1.0 - float(t) / TRAIL_STEPS)
+				_volleys.surface_set_color(Color(MISSILE_TRAIL, fade))
+				_volleys.surface_add_vertex(prev)
+				_volleys.surface_set_color(Color(MISSILE_TRAIL, fade * 0.7))
+				_volleys.surface_add_vertex(q)
+				prev = q
 			_volleys.surface_set_color(MISSILE)
 			_volleys.surface_add_vertex(p - heading * 0.7)
 			_volleys.surface_set_color(MISSILE)
 			_volleys.surface_add_vertex(p + heading * 0.7)
 	if started:
 		_volleys.surface_end()
+
+
+static func _arrow_point(from: Vector3, to: Vector3, offset: Vector3, arc: float, k: float) -> Vector3:
+	return from.lerp(to, k) + offset + Vector3(0.0, sin(k * PI) * arc, 0.0)
 
 
 static func hash01(n: int) -> float:

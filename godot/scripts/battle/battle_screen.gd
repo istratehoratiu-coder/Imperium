@@ -128,6 +128,12 @@ func start_battle() -> void:
 	_dragging = null
 
 
+## Battle time for drawing: the simulation's clock plus the part of a step already elapsed, so motion between
+## simulation steps (flying arrows) is smooth.
+func smooth_time() -> float:
+	return sim.time + (_accumulator if phase == Phase.FIGHT else 0.0)
+
+
 func set_speed(s: float) -> void:
 	speed = s
 
