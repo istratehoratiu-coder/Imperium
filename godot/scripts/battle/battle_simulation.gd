@@ -28,6 +28,11 @@ const RANGED_RATE := 0.7 ## damage per shooter per volley
 const VOLLEY_COOLDOWN := 4.0
 const STARTING_AMMO := 12
 const CHARGE_DURATION := 3.0
+# Being caught in the flank or rear: a morale shock when the attack lands, then a steady drain while it goes on.
+const FLANK_SHOCK := 12.0
+const REAR_SHOCK := 20.0
+const FLANK_DRAIN := 4.0 ## morale per second
+const REAR_DRAIN := 8.0
 const ROUT_AT_STRENGTH := 0.12
 
 # Pace and stamina
@@ -116,8 +121,9 @@ func _init(request: BattleTypes.Request) -> void:
 		_auto_deploy(s)
 	_enemy_ai = BattleAI.new(self, enemy())
 	_enemy_ai.assign_initial_orders()
+	# The player's regiments stand where they deploy until given an order.
 	for u in player().units:
-		u.order = default_order(u, player().is_attacker)
+		u.order = Order.HOLD
 	update_visibility()
 
 
@@ -296,10 +302,10 @@ static func default_order(u: BattleUnit, attacker: bool) -> BattleUnit.Order:
 
 # ------------------------------------------------------------------ commands
 
-## Can the player give this unit a new order right now? (Always true for the general while he lives.)
+## Can the player give this unit a new order right now? Any of his regiments still fighting can be commanded; the
+## general's presence only steadies their morale.
 func is_commandable(u: BattleUnit) -> bool:
-	return u != null and u.side == player() and u.is_fighting() and player().general_alive() \
-		and (u.is_general or u.in_command_range)
+	return u != null and u.side == player() and u.is_fighting()
 
 
 func set_order(u: BattleUnit, order: BattleUnit.Order, target: BattleUnit = null) -> void:
@@ -582,8 +588,19 @@ func _enter_melee(u: BattleUnit, e: BattleUnit) -> void:
 	u.melee_opponent = e
 	if u.is_running_now:
 		u.charge_time = CHARGE_DURATION # came in running: charge bonus
+	# Hit from the side or behind: the men are shaken.
+	var facing := attack_facing(u, e)
+	if facing < -0.5:
+		e.morale -= REAR_SHOCK
+	elif facing < 0.5:
+		e.morale -= FLANK_SHOCK
 	if e.melee_opponent == null:
 		e.melee_opponent = u
+
+
+## Where an attack comes from, seen by the target: 1 straight ahead, 0 from the side, -1 from behind.
+static func attack_facing(attacker: BattleUnit, target: BattleUnit) -> float:
+	return target.forward.dot((attacker.position - target.position).normalized())
 
 
 func _find_contact(u: BattleUnit) -> BattleUnit:
@@ -612,13 +629,12 @@ func _apply_melee(a: BattleUnit, dt: float) -> void:
 		* (1.2 if o.order == Order.HOLD and o.recent_movement < 1.0 else 1.0)
 
 	# Hits on the flank or rear hurt more and shake morale.
-	var dir_from_target := (a.position - o.position).normalized()
-	var facing := o.forward.dot(dir_from_target)
+	var facing := attack_facing(a, o)
 	var angle := 1.0 if facing > 0.5 else (1.6 if facing > -0.5 else 2.2)
 
 	_damage(o, fighters * MELEE_RATE * att / (att + def) * angle * dt)
 	if angle > 1.0:
-		o.morale -= (6.0 if angle > 2.0 else 3.0) * dt
+		o.morale -= (REAR_DRAIN if angle > 2.0 else FLANK_DRAIN) * dt
 
 
 func _update_shooting(u: BattleUnit, dt: float) -> void:
@@ -710,24 +726,26 @@ func _disengage(u: BattleUnit) -> void:
 			other.melee_opponent = null
 
 
-## Gently pushes apart friendly units that overlap, so formations don't merge.
+## Friendly regiments pass through each other's files freely while marching. Only two left standing on top of
+## each other are gently eased apart (and a holding regiment keeps the spot it was eased to).
 func _separate(dt: float) -> void:
 	for i in units.size():
 		var a := units[i]
-		if not a.is_fighting():
+		if a.status != Status.READY:
 			continue
 		for j in range(i + 1, units.size()):
 			var b := units[j]
-			if not b.is_fighting() or a.side != b.side or not overlaps(a, b, 0.0):
+			if b.status != Status.READY or a.side != b.side or not overlaps(a, b, 0.0):
 				continue
 			var push := a.position - b.position
 			if push.length_squared() < 0.01:
 				push = Vector2.RIGHT
 			push = push.normalized() * 3.0 * dt
-			if a.melee_opponent == null:
-				a.position += push
-			if b.melee_opponent == null:
-				b.position -= push
+			a.position += push
+			b.position -= push
+			for v in [a, b]:
+				if v.order == Order.HOLD:
+					v.move_point = v.position
 
 
 # ------------------------------------------------------------------ queries

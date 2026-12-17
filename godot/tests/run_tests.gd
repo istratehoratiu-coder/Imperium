@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_terrain()
 	_test_line_of_sight_battle()
 	_test_wheeling()
+	_test_command_and_flanking()
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -309,5 +310,57 @@ func _test_wheeling() -> void:
 	var before := u.forward
 	sim._update_unit(u, dt)
 	_check(u.about_face_time > 0.0 and u.forward.dot(before) < -0.9, "sharp turn is an about-face")
+	sim.dispose()
+	m.free()
+
+
+func _test_command_and_flanking() -> void:
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	m.select_army(s.armies_of(s.player)[0])
+	m.move_selected_army(_province(s, "cisalpina"))
+	var sim := BattleSimulation.new(m.make_battle_request(m.pending_battle))
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	var a: BattleUnit = null
+	var b: BattleUnit = null
+	for p in sim.player().units:
+		if not p.is_general:
+			if a == null:
+				a = p
+			elif b == null:
+				b = p
+	_check(sim.player().units.all(func(p: BattleUnit) -> bool: return p.order == BattleUnit.Order.HOLD),
+		"player's regiments wait for orders at the start")
+	var start := a.position
+	for k in 20:
+		sim.tick(0.1)
+	_check(a.position.distance_to(start) < 1.0, "a holding regiment stays put")
+	# Far from the general, a regiment still takes orders.
+	a.position = Vector2(-150.0, -40.0)
+	sim._update_command_ranges()
+	_check(not a.near_general and sim.is_commandable(a), "regiments obey away from the general")
+	# Friendly regiments march through each other.
+	b.position = Vector2(0.0, -60.0)
+	b.forward = Vector2(0.0, 1.0)
+	a.position = Vector2(0.0, -40.0)
+	a.forward = Vector2(0.0, 1.0)
+	sim.move_to(a, Vector2(0.0, -70.0))
+	sim.set_order(b, BattleUnit.Order.HOLD)
+	var b_pos := b.position
+	for k in 120:
+		sim._update_unit(a, 0.1)
+		sim._update_unit(b, 0.1)
+		sim._separate(0.1)
+	_check(a.position.y < -65.0 and b.position.distance_to(b_pos) < 0.5, "friendly regiments pass through each other")
+	# A charge into the flank shakes the target.
+	var e: BattleUnit = sim.enemy().units[0]
+	e.position = Vector2(0.0, 0.0)
+	e.forward = Vector2(0.0, -1.0)
+	e.melee_opponent = null
+	var morale_before := e.morale
+	a.position = Vector2(e.half_width() + 3.0, 0.0)
+	sim._enter_melee(a, e)
+	_check(e.morale <= morale_before - BattleSimulation.FLANK_SHOCK + 0.01, "a flank attack costs morale")
 	sim.dispose()
 	m.free()

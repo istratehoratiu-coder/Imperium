@@ -52,6 +52,9 @@ func _process(_delta: float) -> bool:
 			b.select(b.sim.player().units[0])
 			b.start_battle()
 			b.set_speed(4.0)
+			for u in b.sim.player().units:
+				if not u.is_general:
+					b.sim.set_order(u, BattleUnit.Order.ATTACK)
 		299:
 			var b: BattleScreen = main.battle
 			b.camera_distance = 160.0
