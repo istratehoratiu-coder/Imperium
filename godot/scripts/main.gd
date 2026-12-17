@@ -17,12 +17,24 @@ func _ready() -> void:
 		push_error("[Imperium] Map raster missing. Run: godot --headless --path godot -s res://scripts/tools/build_map.gd")
 		return
 	var args := OS.get_cmdline_user_args()
+	# Play in fullscreen (F11 or Alt+Enter toggles); not when a dev script drives the game or --windowed is given.
+	if DisplayServer.get_name() != "headless" and get_tree().get_script() == null and not args.has("--windowed"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	if args.has("--battle-test"):
 		_start_test_battle()
 	elif args.has("--quick-start"):
 		_start_campaign(database.factions[0])
 	else:
 		_show_menu()
+
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo \
+			and (key.keycode == KEY_F11 or (key.keycode == KEY_ENTER and key.alt_pressed)):
+		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		get_viewport().set_input_as_handled()
 
 
 # ------------------------------------------------------------------ start menu

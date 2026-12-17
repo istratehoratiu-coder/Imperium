@@ -22,7 +22,13 @@ const VISIBILITY_REFRESH := 0.3 ## during deployment, how often line of sight is
 
 var sim: BattleSimulation
 var phase: Phase = Phase.DEPLOY
+## The units the player has selected; `selected` is the first of them (shown in the order panel).
+var selection: Array[BattleUnit] = []
 var selected: BattleUnit
+## Screen rectangle of the selection box being dragged (empty when none).
+var box_rect := Rect2()
+## Where the selected units will stand while the player drags out a position and facing: [unit, position, forward].
+var placement_preview: Array = []
 var speed := 1.0
 var is_test_battle := false
 
@@ -47,11 +53,20 @@ var _rotating := false
 var _visibility_timer := 0.0
 var _last_click_time := -1.0
 var _last_click_screen := Vector2.ZERO
-# Right button: a click gives an order, a drag draws a path (or pans the camera when there is no one to order).
+# Right button: a click gives an order; a drag from a selected unit draws its route, a drag from open ground places
+# the units there facing the way of the drag (with nothing to command it pans the camera).
+enum RightDrag { NONE, PATH, FACE }
 var _right_order := false ## the right button went down with a commandable unit selected
 var _right_dragged := false
+var _right_drag := RightDrag.NONE
 var _right_press_screen := Vector2.ZERO
 var _right_press_ground: Variant = null
+var _path_lead: BattleUnit ## the unit the route was drawn from; the others keep their places beside it
+# Left button: a click selects, a drag draws a selection box.
+var _left_down := false
+var _left_press_screen := Vector2.ZERO
+var _left_clicked: BattleUnit
+var _mouse := Vector2.ZERO
 var _last_right_time := -1.0
 var _last_right_screen := Vector2.ZERO
 var _result_sent := false
@@ -125,43 +140,103 @@ func retreat() -> void:
 
 
 func select(unit: BattleUnit) -> void:
-	selected = unit
+	var units: Array[BattleUnit] = []
+	if unit != null:
+		units.append(unit)
+	select_many(units)
+
+
+## Selects these units (or adds them to the selection).
+func select_many(units: Array[BattleUnit], add := false) -> void:
+	if not add:
+		selection.clear()
+	for u in units:
+		if u != null and not selection.has(u):
+			selection.append(u)
+	selected = selection[0] if not selection.is_empty() else null
 	hud.on_selection_changed()
 
 
-## Gives the selected unit an order. During deployment every unit accepts orders; in battle only those the general can reach.
+## Adds a unit to the selection or takes it out (shift-click).
+func toggle_selected(u: BattleUnit) -> void:
+	var units: Array[BattleUnit] = []
+	if selection.has(u):
+		selection.erase(u)
+	else:
+		units.append(u)
+	select_many(units, true)
+
+
+func is_selected(u: BattleUnit) -> bool:
+	return selection.has(u)
+
+
+## The selected units that will take an order right now.
+func commandable_selection() -> Array[BattleUnit]:
+	var result: Array[BattleUnit] = []
+	for u in selection:
+		if can_command(u):
+			result.append(u)
+	return result
+
+
+## Gives the selected units an order (the general keeps his own: he only moves and attacks).
 func give_order(order: BattleUnit.Order) -> void:
-	var u := selected
-	if u == null or u.side != sim.player() or u.is_general or not can_command(u):
-		return
-	sim.set_order(u, order)
-	if order == BattleUnit.Order.HOLD:
-		u.move_point = u.position
+	for u in commandable_selection():
+		if u.is_general:
+			continue
+		sim.set_order(u, order)
+		if order == BattleUnit.Order.HOLD:
+			u.move_point = u.position
 	hud.on_selection_changed()
 
 
-## Walk or run for the selected unit's movement (R key, or the buttons in the order panel).
+## Walk or run for the selected units' movement (R key, or the buttons in the order panel).
 func set_running(running: bool) -> void:
-	var u := selected
-	if u == null or not can_command(u):
-		return
-	u.running = running
+	for u in commandable_selection():
+		u.running = running
 	if _drawing_path:
 		preview_running = running
 	hud.on_selection_changed()
 
 
-## Right-click on the minimap: send the selected unit there (or, while deploying, place it there).
+## Right-click on the minimap or the ground: send the selected units there, keeping their places relative to each
+## other (while deploying, place them there).
 func order_move_from_map(p: Vector2) -> void:
-	var u := selected
-	if u == null or not can_command(u):
+	var units := commandable_selection()
+	if units.is_empty():
 		return
-	if phase == Phase.DEPLOY:
-		u.position = BattleSimulation.clamp_to_deploy_zone(sim.player(), u, p)
-		u.move_point = u.position
-	else:
-		sim.move_to(u, p)
+	var centre := Vector2.ZERO
+	for u in units:
+		centre += u.position
+	centre /= units.size()
+	for u in units:
+		var target := p + (u.position - centre)
+		if phase == Phase.DEPLOY:
+			u.position = BattleSimulation.clamp_to_deploy_zone(sim.player(), u, target)
+			u.move_point = u.position
+		else:
+			sim.move_to(u, target)
 	hud.on_selection_changed()
+
+
+## Where the units stand when placed at a point facing a direction: side by side in one line, in the order they
+## already stand along it, centred on the point.
+static func line_placement(units: Array[BattleUnit], anchor: Vector2, facing: Vector2) -> Array:
+	const GAP := 3.0
+	var f := facing.normalized()
+	var r := Vector2(f.y, -f.x) # the right, as BattleUnit.right()
+	var ordered := units.duplicate()
+	ordered.sort_custom(func(a: BattleUnit, b: BattleUnit) -> bool: return a.position.dot(r) < b.position.dot(r))
+	var total := GAP * maxi(0, ordered.size() - 1)
+	for u: BattleUnit in ordered:
+		total += u.half_width() * 2.0
+	var x := -total * 0.5
+	var result: Array = []
+	for u: BattleUnit in ordered:
+		result.append([u, anchor + r * (x + u.half_width()), f])
+		x += u.half_width() * 2.0 + GAP
+	return result
 
 
 func can_command(u: BattleUnit) -> bool:
@@ -273,14 +348,41 @@ func view_corners() -> Array[Vector2]:
 	return result
 
 
+## The mouse position, as the last mouse event gave it.
+func _mouse_position() -> Vector2:
+	return _mouse
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		_mouse = (event as InputEventMouse).position
+
+
 func _ground_point() -> Variant:
-	var mouse := get_viewport().get_mouse_position()
+	var mouse := _mouse_position()
 	return view.ray_to_ground(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 
 
-## Dragging a unit during deployment (left button), or drawing a path in battle (right button), while held.
+## While a button is held: dragging a unit during deployment or a selection box (left), drawing a route or
+## dragging out a position and facing (right).
 func _update_mouse_drag() -> void:
 	if phase == Phase.ENDED:
+		return
+	if _right_drag == RightDrag.FACE:
+		var face_hit: Variant = _ground_point()
+		if face_hit != null:
+			_update_placement(face_hit)
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_finish_placement()
+		return
+	if _left_down:
+		var mouse := _mouse_position()
+		if box_rect.has_area() or mouse.distance_to(_left_press_screen) > DRAG_THRESHOLD:
+			box_rect = Rect2(_left_press_screen, Vector2.ZERO).expand(mouse)
+			if not box_rect.has_area():
+				box_rect.size = Vector2(1, 1)
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_finish_left()
 		return
 	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT if _drawing_path else MOUSE_BUTTON_LEFT)
 	var hit: Variant = _ground_point()
@@ -342,6 +444,7 @@ func _handle_key(e: InputEventKey) -> void:
 	match e.keycode:
 		KEY_ESCAPE:
 			_cancel_path()
+			_cancel_placement()
 			select(null)
 		KEY_R:
 			if selected != null:
@@ -360,45 +463,65 @@ func _handle_key(e: InputEventKey) -> void:
 
 
 func _handle_left_press(mb: InputEventMouseButton) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
-	var double_click := now - _last_click_time < DOUBLE_CLICK_TIME and mb.position.distance_to(_last_click_screen) < 12.0
-	_last_click_time = now
+	_last_click_time = Time.get_ticks_msec() / 1000.0
 	_last_click_screen = mb.position
 	var hit: Variant = _ground_point()
-	if hit == null:
-		return
-	var point: Vector2 = hit
-	var clicked := sim.unit_at(point, 2.5)
-	if clicked != null and not sim.can_see(sim.player(), clicked):
-		clicked = null # can't click what you can't see
-
-	# Deployment: drag your units around inside the zone.
-	if phase == Phase.DEPLOY:
-		if clicked != null and clicked.side == sim.player():
+	var clicked: BattleUnit = null
+	if hit != null:
+		clicked = sim.unit_at(hit, 2.5)
+		if clicked != null and not sim.can_see(sim.player(), clicked):
+			clicked = null # can't click what you can't see
+	# Deployment: press on one of your units and drag it around inside the zone.
+	if phase == Phase.DEPLOY and clicked != null and clicked.side == sim.player() and not mb.shift_pressed:
+		if not is_selected(clicked):
 			select(clicked)
-			_dragging = clicked
-			_drag_offset = clicked.position - point
-		else:
-			select(null)
+		_dragging = clicked
+		_drag_offset = clicked.position - (hit as Vector2)
 		return
-	_handle_battle_click(clicked, point, double_click)
+	# Otherwise wait for the release: a click selects, a drag draws a box.
+	_left_down = true
+	_left_press_screen = mb.position
+	_left_clicked = clicked
+	box_rect = Rect2()
 
 
-## In battle the left button selects: click one of your units to select it, the ground to clear the selection.
-func _handle_battle_click(clicked: BattleUnit, _point: Vector2, _double_click: bool) -> void:
+## The left button came up: select what was boxed, or what was clicked (shift adds to the selection).
+func _finish_left() -> void:
+	_left_down = false
+	var add := Input.is_key_pressed(KEY_SHIFT)
+	if box_rect.has_area():
+		var boxed: Array[BattleUnit] = []
+		for u in sim.player().units:
+			if not u.is_fighting():
+				continue
+			var world := view.ground(u.position, 1.0)
+			if camera.is_position_behind(world):
+				continue
+			if box_rect.has_point(camera.unproject_position(world)):
+				boxed.append(u)
+		box_rect = Rect2()
+		if not boxed.is_empty() or not add:
+			select_many(boxed, add)
+		return
+	var clicked := _left_clicked
 	if clicked != null and clicked.side == sim.player():
-		select(clicked)
-	elif clicked == null:
+		if add:
+			toggle_selected(clicked)
+		else:
+			select(clicked)
+	elif clicked == null and not add:
 		select(null)
 
 
-## Right button with a unit selected: click an enemy to attack it, click the ground to go there, or press on the
-## ground and drag to draw the path. Double-click runs. With nothing to command, right-drag pans the camera.
+## Right button with units selected: click an enemy to attack it, click the ground to go there; drag from one of
+## the selected units to draw the route, or from the ground to place them there facing the way of the drag.
+## Double-click runs. With nothing to command, right-drag pans the camera.
 func _handle_right_button(mb: InputEventMouseButton) -> void:
 	if mb.pressed:
 		_right_dragged = false
+		_right_drag = RightDrag.NONE
 		_right_press_screen = mb.position
-		_right_order = phase != Phase.ENDED and can_command(selected)
+		_right_order = phase != Phase.ENDED and not commandable_selection().is_empty()
 		_right_press_ground = _ground_point() if _right_order else null
 		_panning = not _right_order
 		return
@@ -406,7 +529,7 @@ func _handle_right_button(mb: InputEventMouseButton) -> void:
 	var was_order := _right_order
 	_right_order = false
 	if not was_order or _right_dragged:
-		return # a pan, or a path (finished when the button came up, in _update_mouse_drag)
+		return # a pan, a route or a placement (finished when the button came up, in _update_mouse_drag)
 	var now := Time.get_ticks_msec() / 1000.0
 	var double_click := now - _last_right_time < DOUBLE_CLICK_TIME and mb.position.distance_to(_last_right_screen) < 12.0
 	_last_right_time = now
@@ -414,7 +537,6 @@ func _handle_right_button(mb: InputEventMouseButton) -> void:
 	if _right_press_ground == null:
 		return
 	var point: Vector2 = _right_press_ground
-	var u := selected
 	if phase == Phase.DEPLOY:
 		order_move_from_map(point)
 		return
@@ -422,19 +544,22 @@ func _handle_right_button(mb: InputEventMouseButton) -> void:
 	if clicked != null and (clicked.side == sim.player() or not sim.can_see(sim.player(), clicked)):
 		clicked = null
 	if clicked != null:
-		var order := BattleUnit.Order.FLANK if u.order == BattleUnit.Order.FLANK and not u.is_general else BattleUnit.Order.ATTACK
-		sim.set_order(u, order, clicked)
+		for u in commandable_selection():
+			var order := BattleUnit.Order.FLANK if u.order == BattleUnit.Order.FLANK and not u.is_general else BattleUnit.Order.ATTACK
+			sim.set_order(u, order, clicked)
 	else:
-		sim.move_to(u, point)
+		order_move_from_map(point)
 	if double_click:
-		u.running = true
+		for u in commandable_selection():
+			u.running = true
 	hud.on_selection_changed()
 
 
-## The right button was dragged: draw a path in battle when it started on open ground, else pan the camera.
+## The right button was dragged. From a selected unit (in battle): draw the route. From open ground: drag out
+## where the units will stand and which way they will face. From an enemy: pan the camera.
 func _start_right_drag() -> void:
-	var u := selected
-	if phase != Phase.FIGHT or _right_press_ground == null or not can_command(u):
+	var units := commandable_selection()
+	if _right_press_ground == null or units.is_empty():
 		_panning = true
 		return
 	var start: Vector2 = _right_press_ground
@@ -442,23 +567,77 @@ func _start_right_drag() -> void:
 	if on != null and on.side != sim.player() and sim.can_see(sim.player(), on):
 		_panning = true
 		return
-	_drawing_path = true
-	preview_running = u.running
-	path_preview.clear()
-	path_preview.append(u.position)
-	path_preview.append(start)
+	if phase == Phase.FIGHT and on != null and units.has(on):
+		_right_drag = RightDrag.PATH
+		_path_lead = on
+		_drawing_path = true
+		preview_running = on.running
+		path_preview.clear()
+		path_preview.append(on.position)
+		path_preview.append(start)
+		return
+	_right_drag = RightDrag.FACE
+	var mouse_hit: Variant = _ground_point()
+	_update_placement(mouse_hit if mouse_hit != null else start)
 
 
+func _update_placement(cursor: Vector2) -> void:
+	var anchor: Vector2 = _right_press_ground
+	var units := commandable_selection()
+	var facing := cursor - anchor
+	if facing.length() < 1.0:
+		# Barely dragged yet: keep the facing the units have now.
+		facing = Vector2.ZERO
+		for u in units:
+			facing += u.forward
+		if facing.length() < 0.01:
+			facing = sim.player().forward
+	placement_preview = line_placement(units, anchor, facing)
+
+
+## The right button came up after dragging out a position: the units go there and face that way.
+func _finish_placement() -> void:
+	for entry: Array in placement_preview:
+		var u: BattleUnit = entry[0]
+		var p: Vector2 = entry[1]
+		var f: Vector2 = entry[2]
+		if not can_command(u):
+			continue
+		if phase == Phase.DEPLOY:
+			u.position = BattleSimulation.clamp_to_deploy_zone(sim.player(), u, p)
+			u.move_point = u.position
+			u.forward = f
+			u.final_facing = f
+		else:
+			sim.move_to(u, p, f)
+	_cancel_placement()
+	hud.on_selection_changed()
+
+
+func _cancel_placement() -> void:
+	_right_drag = RightDrag.NONE
+	placement_preview.clear()
+
+
+## The route was drawn: the unit it started from follows it, the other selected units walk beside it.
 func _finish_path() -> void:
 	_drawing_path = false
-	var u := selected
-	if u != null and sim.is_commandable(u) and path_preview.size() >= 2:
-		u.running = preview_running
-		var points: Array[Vector2] = path_preview.slice(1) # the first point is where the unit stands
-		if _path_length(path_preview) < MIN_PATH_LENGTH:
-			sim.move_to(u, points[points.size() - 1])
-		else:
-			sim.move_along(u, points)
+	_right_drag = RightDrag.NONE
+	var lead := _path_lead
+	if lead != null and path_preview.size() >= 2:
+		var points: Array[Vector2] = []
+		points.assign(path_preview.slice(1)) # the first point is where the lead unit stands
+		var short := _path_length(path_preview) < MIN_PATH_LENGTH
+		for u in commandable_selection():
+			u.running = preview_running
+			var offset := u.position - lead.position
+			if short:
+				sim.move_to(u, points[points.size() - 1] + offset)
+			else:
+				var shifted: Array[Vector2] = []
+				for q in points:
+					shifted.append(q + offset)
+				sim.move_along(u, shifted)
 		hud.on_selection_changed()
 	path_preview.clear()
 

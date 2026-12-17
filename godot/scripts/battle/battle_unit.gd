@@ -48,6 +48,8 @@ var forward := Vector2(0, 1)
 var order: Order = Order.HOLD
 var order_target: BattleUnit
 var move_point := Vector2.ZERO
+## Way to face once a move order is done (zero: none, the unit turns to the nearest enemy instead).
+var final_facing := Vector2.ZERO
 
 var status: Status = Status.READY
 var melee_opponent: BattleUnit

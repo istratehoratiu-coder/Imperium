@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_test_line_of_sight_battle()
 	_test_wheeling()
 	_test_command_and_flanking()
+	_test_placement_and_facing()
 	_test_cohesion()
 	_test_soldier_sprites()
 	_test_ui_icons()
@@ -531,3 +532,36 @@ func _test_ui_icons() -> void:
 	var frame := UiIcons.framed(UiIcons.building(db.buildings[0]), 64)
 	_check(frame.get_child_count() == 1, "framed icon holds its picture")
 	frame.free()
+
+
+func _test_placement_and_facing() -> void:
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	m.select_army(s.armies_of(s.player)[0])
+	m.move_selected_army(_province(s, "cisalpina"))
+	var sim := BattleSimulation.new(m.make_battle_request(m.pending_battle))
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	var units: Array[BattleUnit] = []
+	for p in sim.player().units:
+		if not p.is_general and units.size() < 3:
+			units.append(p)
+	# Placed facing east: one line running north-south, centred on the point, nobody overlapping.
+	var place := BattleScreen.line_placement(units, Vector2(0.0, -100.0), Vector2(1.0, 0.0))
+	_check(place.size() == 3, "every unit gets a place")
+	var centre := Vector2.ZERO
+	for e: Array in place:
+		centre += e[1]
+		_check(absf((e[1] as Vector2).x) < 0.01 and (e[2] as Vector2).is_equal_approx(Vector2(1.0, 0.0)), "placed in a line facing the drag")
+	_check((centre / 3.0).distance_to(Vector2(0.0, -100.0)) < 3.0, "line centred on the point")
+	# A move with a facing: the unit arrives, then wheels to face that way.
+	var u := units[0]
+	u.position = Vector2(0.0, -120.0)
+	u.forward = Vector2(0.0, 1.0)
+	sim.move_to(u, Vector2(0.0, -110.0), Vector2(1.0, 0.0))
+	for k in 300:
+		sim._update_unit(u, 0.1)
+	_check(u.position.distance_to(Vector2(0.0, -110.0)) < 2.5 and u.forward.dot(Vector2(1.0, 0.0)) > 0.97,
+		"unit arrives and faces the ordered way")
+	sim.dispose()
+	m.free()

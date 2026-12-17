@@ -343,18 +343,22 @@ func set_order(u: BattleUnit, order: BattleUnit.Order, target: BattleUnit = null
 	u.flank_done = false
 	u.flank_sign = 0
 	u.flank_target = null
+	u.final_facing = Vector2.ZERO
 	if order == Order.HOLD:
 		u.move_point = u.position
 
 
-func move_to(u: BattleUnit, point: Vector2) -> void:
+## Walk to a point and hold there; with a facing, turn to face that way on arrival (and keep it while holding).
+func move_to(u: BattleUnit, point: Vector2, facing := Vector2.ZERO) -> void:
 	set_order(u, Order.MOVE_TO)
 	u.move_point = clamp_to_field(point)
+	u.final_facing = facing.normalized()
 
 
 ## Move along a drawn path (at least one point). The unit holds at the last point.
-func move_along(u: BattleUnit, points: Array[Vector2]) -> void:
+func move_along(u: BattleUnit, points: Array[Vector2], facing := Vector2.ZERO) -> void:
 	set_order(u, Order.MOVE_TO)
+	u.final_facing = facing.normalized()
 	for p in points:
 		u.path.append(clamp_to_field(p))
 	u.move_point = u.path[u.path.size() - 1]
@@ -549,7 +553,7 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 			if u.position.distance_to(u.move_point) > 2.0:
 				has_destination = true
 				destination = u.move_point
-			else:
+			elif u.final_facing == Vector2.ZERO:
 				face_target = nearest_enemy(u, 70.0)
 
 	if has_destination:
@@ -570,6 +574,8 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 		u.is_running_now = false
 		if face_target != null:
 			_face(u, face_target.position - u.position, dt, u.speed)
+		elif u.order == Order.HOLD and u.final_facing != Vector2.ZERO:
+			_face(u, u.final_facing, dt, u.speed) # the facing the player ordered
 		u.status = Status.READY
 		_update_stamina(u, dt, false)
 		reform_cohesion(u, dt)
