@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_wheeling()
 	_test_command_and_flanking()
 	_test_placement_and_facing()
+	_test_reach_outline()
 	_test_cohesion()
 	_test_soldier_sprites()
 	_test_ui_icons()
@@ -563,5 +564,40 @@ func _test_placement_and_facing() -> void:
 		sim._update_unit(u, 0.1)
 	_check(u.position.distance_to(Vector2(0.0, -110.0)) < 2.5 and u.forward.dot(Vector2(1.0, 0.0)) > 0.97,
 		"unit arrives and faces the ordered way")
+	sim.dispose()
+	m.free()
+
+
+func _test_reach_outline() -> void:
+	var s := _new_state()
+	var m := CampaignManager.new()
+	m.state = s
+	m.select_army(s.armies_of(s.player)[0])
+	m.move_selected_army(_province(s, "cisalpina"))
+	var sim := BattleSimulation.new(m.make_battle_request(m.pending_battle))
+	var archer: BattleUnit = null
+	for p in sim.units:
+		if p.missile_range > 0.0:
+			archer = p
+			break
+	if archer == null:
+		return
+	sim.terrain = BattleTerrain.flat(BattleSimulation.FIELD_HALF_WIDTH, BattleSimulation.FIELD_HALF_DEPTH)
+	archer.position = Vector2.ZERO
+	var flat := sim.reach_outline(archer, 16)
+	var round_ok := true
+	for q in flat:
+		if absf(q.length() - archer.missile_range) > 1.6:
+			round_ok = false
+	_check(round_ok, "on flat ground the reach is a circle of the unit's range")
+	# On a hilltop it reaches farther than its range all round.
+	sim.terrain.hills.append(Vector4(0.0, 0.0, 60.0, 20.0))
+	sim.terrain._build_grids()
+	var high := sim.reach_outline(archer, 16)
+	_check(high[0].length() > archer.missile_range * 1.1, "from a hilltop the reach grows")
+	# Beside a hill, it falls short towards the hill and reaches the full range away from it.
+	archer.position = Vector2(-70.0, 0.0)
+	var side := sim.reach_outline(archer, 4) # east, north, west, south
+	_check(side[0].distance_to(archer.position) < side[2].distance_to(archer.position), "uphill the reach is shorter")
 	sim.dispose()
 	m.free()

@@ -954,8 +954,33 @@ func _nearest_in_range(u: BattleUnit) -> BattleUnit:
 
 ## Missile range against a target: longer shooting downhill, shorter shooting uphill.
 func effective_range(u: BattleUnit, target: BattleUnit) -> float:
-	var dh := terrain.height_at(u.position) - terrain.height_at(target.position)
+	return range_to_point(u, target.position)
+
+
+## Missile range against a target standing at a point.
+func range_to_point(u: BattleUnit, p: Vector2) -> float:
+	var dh := terrain.height_at(u.position) - terrain.height_at(p)
 	return u.missile_range * clampf(1.0 + dh * RANGE_PER_HEIGHT, MIN_RANGE_FACTOR, MAX_RANGE_FACTOR)
+
+
+## The edge of what the unit can hit, as a closed loop of points around it: along each direction, the farthest
+## ground it reaches given the height there (farther over low ground, shorter towards hills).
+func reach_outline(u: BattleUnit, directions := 96) -> PackedVector2Array:
+	var outline := PackedVector2Array()
+	var longest := u.missile_range * MAX_RANGE_FACTOR
+	var step := 1.5
+	for k in directions + 1:
+		var a := TAU * (k % directions) / directions
+		var dir := Vector2(cos(a), sin(a))
+		var reach := 0.0
+		var d := step
+		while d <= longest:
+			var p := u.position + dir * d
+			if d <= range_to_point(u, p):
+				reach = d
+			d += step
+		outline.append(u.position + dir * reach)
+	return outline
 
 
 ## Where to go when no enemy is in sight: the nearest place an enemy was last seen, else towards the enemy's lines.
