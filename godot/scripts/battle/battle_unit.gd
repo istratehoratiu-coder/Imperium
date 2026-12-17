@@ -13,6 +13,12 @@ enum Order {
 
 enum Status { READY, MOVING, MELEE, ROUTING, FLED, DEAD }
 
+## Cohesion bands (see cohesion_band()).
+enum Band { LOW, MEDIUM, HIGH }
+
+## How a rout ends: units that kept their ranks break for a short or long while and rally; a mob is shattered.
+enum RoutKind { BROKEN_SHORT, BROKEN_LONG, SHATTERED }
+
 var id: int
 var side: BattleSide
 var source: UnitState ## campaign unit, null for the general's bodyguard
@@ -68,6 +74,18 @@ var running := false
 var is_running_now := false
 ## 0 (exhausted) to 100 (fresh). Running and fighting drain it, rest restores it.
 var stamina := 100.0
+## How much the men still act as one body, 0 (a loose mob) to 100 (closed ranks). Separate from morale: marching,
+## running, wheeling, woods and slopes, missiles and melee loosen the ranks; standing still re-forms them.
+var cohesion := 100.0
+## Drill of the men (UnitDef.discipline, 0-100): sets the cohesion floor and how fast the ranks re-form.
+var discipline := 50
+## How this rout ends, decided by the cohesion band when the unit broke (see RoutKind).
+var rout_kind: RoutKind = RoutKind.SHATTERED
+## Battle time when a broken (not shattered) unit rallies.
+var rally_time := 0.0
+## Whether the unit is being pushed back in the current melee (for the morale swing, applied once per push).
+var pushed_back := false
+var pushing := false
 ## Waypoints still to walk for a drawn move order; move_point is the last one.
 var path: Array[Vector2] = []
 
@@ -79,6 +97,37 @@ func can_run() -> bool:
 ## Combat effectiveness from fatigue: 1 when fresh, 0.6 when exhausted.
 func fatigue_factor() -> float:
 	return 0.6 + 0.4 * stamina / 100.0
+
+
+## Lowest cohesion the unit can fall to: even a mob keeps some control, drilled men keep much more.
+func cohesion_floor() -> float:
+	return 10.0 + discipline * 0.3 + (5.0 if near_general else 0.0)
+
+
+func cohesion_band() -> Band:
+	if cohesion >= 66.0:
+		return Band.HIGH
+	if cohesion >= 33.0:
+		return Band.MEDIUM
+	return Band.LOW
+
+
+## Fighting effectiveness from cohesion: 0.7 for a loose mob, 1 for closed ranks.
+func cohesion_factor() -> float:
+	return 0.7 + 0.3 * clampf(cohesion, 0.0, 100.0) / 100.0
+
+
+## Band name in Romanian, for the HUD; routing units show how the rout will end.
+func cohesion_text() -> String:
+	if status == Status.ROUTING:
+		match rout_kind:
+			RoutKind.BROKEN_SHORT: return "Rupt (scurt)"
+			RoutKind.BROKEN_LONG: return "Rupt (lung)"
+		return "Spulberat"
+	match cohesion_band():
+		Band.HIGH: return "Ridicată"
+		Band.MEDIUM: return "Medie"
+	return "Scăzută"
 
 
 func is_cavalry() -> bool:

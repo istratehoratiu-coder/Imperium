@@ -54,6 +54,31 @@ const ABOUT_FACE_ANGLE := 2.0944 ## 120 degrees
 const ABOUT_FACE_TIME := 1.2 ## seconds the men need to turn round and dress their ranks
 const MAX_OBLIQUE := 0.6 ## radians a marching regiment may drift off its facing (oblique step) while it wheels
 
+# Cohesion: how much the men act as one body (0-100, BattleUnit.cohesion). Losses per second unless noted.
+const COHESION_WALK_DRAIN := 0.5
+const COHESION_RUN_DRAIN := 2.5
+const COHESION_TURN_DRAIN := 8.0 ## per radian wheeled on the move
+const COHESION_ABOUT_FACE := 10.0 ## once, when the men turn round
+const COHESION_WOODS_DRAIN := 4.0 ## at full forest density, while moving
+const COHESION_CLIMB_DRAIN := 3.0 ## per unit of height climbed
+const COHESION_MISSILE_HIT := 4.0 ## once per volley that lands on the unit
+const COHESION_MELEE_DRAIN := 0.6
+const COHESION_REFORM := 2.0 ## per second when standing, plus discipline * COHESION_REFORM_PER_DISCIPLINE
+const COHESION_REFORM_PER_DISCIPLINE := 0.06
+const COHESION_REFORM_NEAR_GENERAL := 1.5 ## officers and musicians near the general dress the ranks faster
+const LOW_COHESION_CHARGE := 1.3 ## damage from a charge that hits a disordered (low-cohesion) unit
+# Pushing in melee: the heavier body (men in the front ranks x cohesion) slowly drives the lighter one back.
+const PUSH_START_RATIO := 1.3
+const PUSH_STOP_RATIO := 1.15
+const PUSH_SPEED := 0.8 ## units per second at a 2:1 weight advantage
+const PUSH_MORALE := 5.0 ## gained by the pusher and lost by the pushed, once when a push starts
+const CAVALRY_WEIGHT := 2.5 ## a horseman weighs this many foot soldiers
+# Rout: units that broke with their ranks still (fairly) closed rally if not pursued; a mob is shattered for good.
+const RALLY_TIME_SHORT := 10.0
+const RALLY_TIME_LONG := 20.0
+const PURSUIT_RADIUS := 25.0 ## an enemy this close keeps a broken unit running
+const RALLY_MORALE := 35.0
+
 const Order := BattleUnit.Order
 const Status := BattleUnit.Status
 
@@ -168,6 +193,7 @@ func _create_unit(side: BattleSide, source: UnitState) -> BattleUnit:
 	u.defense = d.defense
 	u.base_morale = d.morale
 	u.morale = d.morale
+	u.discipline = d.discipline
 	u.speed = d.speed * SPEED_SCALE
 	u.missile_range = d.missile_range * RANGE_SCALE
 	u.ammo = STARTING_AMMO if d.missile_range > 0.0 else 0
@@ -192,6 +218,7 @@ func _create_general(side: BattleSide, general_name: String) -> BattleUnit:
 	u.defense = 14
 	u.base_morale = 95
 	u.morale = 95
+	u.discipline = 85
 	u.speed = 4.5 * SPEED_SCALE
 	u.missile_range = 0.0
 	u.forward = side.forward
@@ -340,6 +367,7 @@ func retreat() -> void:
 	for u in player().units:
 		if u.is_fighting():
 			u.status = Status.ROUTING
+			u.rout_kind = BattleUnit.RoutKind.SHATTERED
 	player_retreated = true
 	_end(enemy())
 
@@ -364,6 +392,7 @@ func tick(dt: float) -> void:
 	for u in units:
 		if u.is_fighting() and u.melee_opponent != null:
 			_apply_melee(u, dt)
+	_update_pushing(dt)
 	for u in units:
 		if u.is_fighting():
 			_update_shooting(u, dt)
@@ -405,6 +434,11 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 		_update_stamina(u, dt, true)
 		if absf(u.position.y) >= FIELD_HALF_DEPTH:
 			u.status = Status.FLED
+		elif u.rout_kind != BattleUnit.RoutKind.SHATTERED and time >= u.rally_time:
+			if _pursuer(u) == null:
+				_rally(u)
+			else:
+				u.rally_time = time + 2.0 # chased: keeps running a while longer
 		return
 
 	# Keep fighting the current opponent while still in contact; otherwise look for a new one.
@@ -418,6 +452,7 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 		u.status = Status.MELEE
 		u.is_running_now = false
 		u.stamina = maxf(0.0, u.stamina - MELEE_DRAIN * dt)
+		lose_cohesion(u, COHESION_MELEE_DRAIN * dt)
 		_face(u, u.melee_opponent.position - u.position, dt)
 		return
 
@@ -526,15 +561,43 @@ func _update_unit(u: BattleUnit, dt: float) -> void:
 			speed_factor *= 0.85
 		if not face_movement and face_target != null:
 			_face(u, face_target.position - u.position, dt, u.speed * speed_factor)
+		var before := u.position
 		_step(u, destination, dt, speed_factor, face_movement)
 		u.status = Status.MOVING
 		_update_stamina(u, dt, true)
+		_march_cohesion(u, before, dt)
 	else:
 		u.is_running_now = false
 		if face_target != null:
 			_face(u, face_target.position - u.position, dt, u.speed)
 		u.status = Status.READY
 		_update_stamina(u, dt, false)
+		reform_cohesion(u, dt)
+
+
+## Marching loosens the ranks, running more so; woods and climbing break them up further.
+func _march_cohesion(u: BattleUnit, before: Vector2, dt: float) -> void:
+	var moved := u.position.distance_to(before)
+	if moved < 0.001:
+		return
+	var loss := (COHESION_RUN_DRAIN if u.is_running_now else COHESION_WALK_DRAIN) * dt
+	if terrain != null:
+		loss += COHESION_WOODS_DRAIN * clampf(terrain.forest_at(u.position), 0.0, 1.0) * dt
+		loss += COHESION_CLIMB_DRAIN * maxf(0.0, terrain.height_at(u.position) - terrain.height_at(before))
+	lose_cohesion(u, loss)
+
+
+## Standing still out of melee, the men dress their ranks: faster with good drill and near the general.
+static func reform_cohesion(u: BattleUnit, dt: float) -> void:
+	var rate := COHESION_REFORM + u.discipline * COHESION_REFORM_PER_DISCIPLINE
+	if u.near_general:
+		rate *= COHESION_REFORM_NEAR_GENERAL
+	u.cohesion = minf(100.0, u.cohesion + rate * dt)
+
+
+## Takes cohesion away, never below the unit's floor (a unit already under it, e.g. just rallied, stays where it is).
+static func lose_cohesion(u: BattleUnit, amount: float) -> void:
+	u.cohesion = maxf(minf(u.cohesion, u.cohesion_floor()), u.cohesion - amount)
 
 
 func _update_stamina(u: BattleUnit, dt: float, moved: bool) -> void:
@@ -578,10 +641,13 @@ static func _face(u: BattleUnit, direction: Vector2, dt: float, pace := -1.0) ->
 	if pace > 0.0 and absf(angle) > ABOUT_FACE_ANGLE:
 		u.forward = direction.normalized()
 		u.about_face_time = ABOUT_FACE_TIME
+		lose_cohesion(u, COHESION_ABOUT_FACE)
 		return 0.0
 	var max_turn := (turn_rate(u, pace) if pace > 0.0 else MAX_TURN_RATE) * dt
 	var turned := clampf(angle, -max_turn, max_turn)
 	u.forward = u.forward.rotated(turned).normalized()
+	if pace > 0.0:
+		lose_cohesion(u, absf(turned) * COHESION_TURN_DRAIN)
 	return turned
 
 
@@ -625,15 +691,18 @@ func _apply_melee(a: BattleUnit, dt: float) -> void:
 	var o := a.melee_opponent
 	var fighters := mini(a.men, a.files * (1 if a.is_cavalry() else 2))
 	var charge := (10.0 if a.is_cavalry() else 4.0) if a.charge_time > 0.0 else 0.0
-	var att := (a.attack + a.bonus_against(o) + charge) * a.fatigue_factor()
-	var def := o.defense * o.side.defense_multiplier * o.fatigue_factor() \
+	# Disordered men fight worse and guard each other worse.
+	var att := (a.attack + a.bonus_against(o) + charge) * a.fatigue_factor() * a.cohesion_factor()
+	var def := o.defense * o.side.defense_multiplier * o.fatigue_factor() * o.cohesion_factor() \
 		* (1.2 if o.order == Order.HOLD and o.recent_movement < 1.0 else 1.0)
 
 	# Hits on the flank or rear hurt more and shake morale.
 	var facing := attack_facing(a, o)
 	var angle := 1.0 if facing > 0.5 else (1.6 if facing > -0.5 else 2.2)
+	# A charge into loose ranks goes deep.
+	var shock := LOW_COHESION_CHARGE if charge > 0.0 and o.cohesion_band() == BattleUnit.Band.LOW else 1.0
 
-	_damage(o, fighters * MELEE_RATE * att / (att + def) * angle * dt)
+	_damage(o, fighters * MELEE_RATE * att / (att + def) * angle * shock * dt)
 	if angle > 1.0:
 		o.morale -= (REAR_DRAIN if angle > 2.0 else FLANK_DRAIN) * dt
 
@@ -659,6 +728,7 @@ func _update_shooting(u: BattleUnit, dt: float) -> void:
 	var att := u.attack + u.bonus_against(target)
 	var def := target.defense * 0.6 * target.side.defense_multiplier
 	_damage(target, u.men * RANGED_RATE * att / (att + def))
+	lose_cohesion(target, COHESION_MISSILE_HIT)
 	var v := Volley.new()
 	v.from = u.position
 	v.to = target.position
@@ -711,15 +781,103 @@ func _update_morale(dt: float) -> void:
 
 
 func _rout(u: BattleUnit) -> void:
+	# How it ends depends on how well the men still held together when they broke. A general's flight is final.
+	var band := u.cohesion_band()
+	if u.is_general or band == BattleUnit.Band.LOW:
+		u.rout_kind = BattleUnit.RoutKind.SHATTERED
+	elif band == BattleUnit.Band.HIGH:
+		u.rout_kind = BattleUnit.RoutKind.BROKEN_SHORT
+		u.rally_time = time + RALLY_TIME_SHORT
+	else:
+		u.rout_kind = BattleUnit.RoutKind.BROKEN_LONG
+		u.rally_time = time + RALLY_TIME_LONG
 	u.status = Status.ROUTING
 	u.morale = 0.0
+	u.cohesion = minf(u.cohesion, u.cohesion_floor())
+	u.pushing = false
+	u.pushed_back = false
 	_disengage(u)
 	if u.is_general:
 		log.append("Generalul %s fuge de pe câmp!" % u.name)
+	elif u.rout_kind == BattleUnit.RoutKind.SHATTERED:
+		log.append("%s s-a spulberat și fuge!" % u.name)
 	# Panic spreads to friends nearby.
 	for f in u.side.units:
 		if f != u and f.is_fighting() and f.position.distance_to(u.position) < 45.0:
 			f.morale -= 8.0
+
+
+## Nearest fighting enemy close enough to chase a broken unit, or null.
+func _pursuer(u: BattleUnit) -> BattleUnit:
+	for e in units:
+		if e.side != u.side and e.is_fighting() and e.position.distance_to(u.position) < PURSUIT_RADIUS:
+			return e
+	return null
+
+
+## A broken unit stops running and turns to face the enemy again, shaken and in loose order. The player's regiments
+## then hold where they rallied.
+func _rally(u: BattleUnit) -> void:
+	u.status = Status.READY
+	u.morale = RALLY_MORALE
+	u.cohesion = u.cohesion_floor()
+	u.running = false
+	u.is_running_now = false
+	u.forward = u.side.forward
+	# The player's regiments wait for orders; the enemy commander sends his back in.
+	set_order(u, Order.HOLD if u.side.is_player else default_order(u, true))
+	log.append("%s se regrupează!" % u.name)
+
+
+## Weight of a unit pressing in melee: the men in its front ranks (horsemen weigh more), times its cohesion.
+static func push_weight(u: BattleUnit) -> float:
+	var front := mini(u.men, u.files * 3)
+	return front * (CAVALRY_WEIGHT if u.is_cavalry() else 1.0) * u.cohesion_factor()
+
+
+## In each melee pair the heavier body slowly drives the lighter one back; the winner follows. Gaining ground
+## heartens the men, losing it shakes them (once, when the push starts).
+func _update_pushing(dt: float) -> void:
+	for u in units:
+		if u.melee_opponent == null or not u.is_fighting():
+			u.pushing = false
+			u.pushed_back = false
+	for a in units:
+		var b := a.melee_opponent
+		if b == null or not a.is_fighting() or not b.is_fighting() or b.melee_opponent != a or a.id > b.id:
+			continue
+		var wa := push_weight(a)
+		var wb := push_weight(b)
+		var winner: BattleUnit = null
+		var loser: BattleUnit = null
+		if wa >= wb * (PUSH_STOP_RATIO if a.pushing else PUSH_START_RATIO):
+			winner = a
+			loser = b
+		elif wb >= wa * (PUSH_STOP_RATIO if b.pushing else PUSH_START_RATIO):
+			winner = b
+			loser = a
+		if winner == null:
+			for v in [a, b]:
+				v.pushing = false
+				v.pushed_back = false
+			continue
+		if not winner.pushing:
+			winner.pushing = true
+			winner.morale = minf(100.0, winner.morale + PUSH_MORALE)
+		if not loser.pushed_back:
+			loser.pushed_back = true
+			loser.morale -= PUSH_MORALE
+		winner.pushed_back = false
+		loser.pushing = false
+		var ratio := maxf(push_weight(winner) / maxf(1.0, push_weight(loser)), 1.0)
+		var dir := loser.position - winner.position
+		dir = dir.normalized() if dir.length_squared() > 0.001 else winner.forward
+		var step := PUSH_SPEED * minf(1.0, ratio - 1.0) * dt
+		loser.position = clamp_to_field(loser.position + dir * step)
+		winner.position = clamp_to_field(winner.position + dir * step)
+		for v in [winner, loser]:
+			if v.order == Order.HOLD:
+				v.move_point = v.position
 
 
 func _disengage(u: BattleUnit) -> void:

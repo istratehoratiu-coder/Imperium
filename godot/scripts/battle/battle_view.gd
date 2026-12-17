@@ -30,6 +30,10 @@ const CATCH_UP := 0.25 ## extra speed a man finds when he has fallen behind his 
 const ACCEL := 2.5 ## acceleration, in multiples of the regiment's speed per second
 const PERSONAL_SPACE := 0.62 ## in multiples of the regiment's spacing
 const WANDER := 0.14 ## how far (in spacings) a man drifts around his slot while standing
+## Loose ranks (low cohesion): extra drift, extra offset from the slot and extra spacing, at cohesion 0.
+const LOOSE_WANDER := 2.5 ## times WANDER
+const LOOSE_JITTER := 0.9 ## spacings
+const LOOSE_SPREAD := 0.15 ## fraction of the spacing
 const DUEL_DISTANCE := 1.0 ## how far apart two men fighting each other stand
 const DUEL_LEASH := 9.0 ## how far a man leaves his place in the ranks to fight
 const PAIR_INTERVAL := 0.3 ## seconds between looks for a new opponent
@@ -573,7 +577,8 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 		var target := slot
 		if standing or in_melee:
 			var ph := f.phase[i] * TAU
-			target += Vector2(sin(_clock * 0.31 + ph), cos(_clock * 0.23 + ph * 1.7)) * (WANDER * u.spacing)
+			var wander := WANDER * (1.0 + LOOSE_WANDER * looseness(u))
+			target += Vector2(sin(_clock * 0.31 + ph), cos(_clock * 0.23 + ph * 1.7)) * (wander * u.spacing)
 		var j := f.foe[i]
 		if j >= 0:
 			var opp: Formation = f.foe_f[i]
@@ -603,6 +608,11 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 		_keep_apart(u, f, dt)
 	for i in f.count:
 		f.hgt[i] = terrain.height_at(f.pos[i])
+
+
+## 0 for closed ranks (full cohesion) to 1 for a loose mob.
+static func looseness(u: BattleUnit) -> float:
+	return 1.0 - clampf(u.cohesion, 0.0, 100.0) / 100.0
 
 
 ## Who falls: a man who is fighting someone if there is one, else one of the front two ranks (the last when fleeing).
@@ -888,8 +898,12 @@ func _slot(u: BattleUnit, i: int, n: int) -> Vector2:
 	var ranks := ceili(n / float(files))
 	var file := i % files
 	var rank := i / files
-	var x := (file - (files - 1) * 0.5) * u.spacing + (h1 - 0.5) * u.spacing * 0.3
-	var z := ((ranks - 1) * 0.5 - rank) * u.spacing + (h2 - 0.5) * u.spacing * 0.3
+	# Closed ranks stand in neat lines; as cohesion drops the men spread out and lose their places.
+	var loose := looseness(u)
+	var gap := u.spacing * (1.0 + LOOSE_SPREAD * loose)
+	var jitter := u.spacing * (0.3 + LOOSE_JITTER * loose)
+	var x := (file - (files - 1) * 0.5) * gap + (h1 - 0.5) * jitter
+	var z := ((ranks - 1) * 0.5 - rank) * gap + (h2 - 0.5) * jitter
 	if u.status == BattleUnit.Status.MELEE and rank >= 2:
 		z += u.spacing * 0.25 # the rear ranks press up behind the fighters
 	return u.position + u.right() * x + u.forward * z

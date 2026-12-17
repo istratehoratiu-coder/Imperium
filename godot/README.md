@@ -32,6 +32,16 @@ The battlefield is 3D, 440 x 360 units, with randomly generated hills and woods.
 regiments that at least one of yours has a line of sight to: hills block the view and woods hide what is
 more than a few rows inside them. Missile troops shoot farther downhill and less far uphill.
 
+**Cohesion.** Besides morale, every regiment has a cohesion (0-100, *Coeziune* in the HUD): how well the men
+still act as one body. Marching loosens the ranks, running, wheeling, about-faces, woods, climbing, missile hits
+and melee loosen them more; standing still re-forms them, faster near the general and for drilled troops. Each
+unit type has a *discipline* that sets how low cohesion can fall and how fast it recovers (legionaries, phalanxes
+and royal guards high, Gallic warbands low). Loose ranks fight and defend worse, suffer more from charges and
+visibly spread out. In melee the heavier body (front ranks x cohesion, horsemen count more) pushes the lighter
+one back, for +5 / -5 morale. When a regiment routs, its cohesion band decides the end: High breaks for a short
+while (*Rupt (scurt)*, rallies after 10 s if not pursued), Medium for longer (*Rupt (lung)*, 20 s), Low is
+*Spulberat* and flees for good. Rallied regiments come back shaken and in loose order.
+
 Every soldier is a pixel-art sprite in his faction's kit (Roman scuta and plumed helmets, Gallic long shields and
 checked trousers, Macedonian sarissas, Seleucid cataphracts, Egyptian headcloths and khopeshes...). Sprites are
 drawn in code (`scripts/battle/soldier_sprites.gd`) as animation sheets: idle, walk, run, attack, block, hit and
