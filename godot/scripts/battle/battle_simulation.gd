@@ -132,6 +132,7 @@ func _create_side(index: int, r: BattleTypes.SideRequest, attacker: bool, fwd: V
 	side.index = index
 	side.name = CampaignState.owner_name(r.faction)
 	side.color = CampaignState.owner_color(r.faction)
+	side.faction_id = r.faction.definition.id if r.faction != null else ""
 	side.is_player = index == 0
 	side.is_attacker = attacker
 	side.forward = fwd
@@ -653,6 +654,8 @@ func _update_shooting(u: BattleUnit, dt: float) -> void:
 
 	u.fire_cooldown = VOLLEY_COOLDOWN
 	u.ammo -= 1
+	u.last_shot_time = time
+	u.last_shot_at = target.position
 	var att := u.attack + u.bonus_against(target)
 	var def := target.defense * 0.6 * target.side.defense_multiplier
 	_damage(target, u.men * RANGED_RATE * att / (att + def))

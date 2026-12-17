@@ -6,6 +6,9 @@ extends RefCounted
 var width: int
 var height: int
 var pixels: PackedColorArray
+## Added to every coordinate drawn, to shift a whole figure inside the canvas.
+var ox := 0
+var oy := 0
 
 
 func _init(w: int, h: int) -> void:
@@ -17,6 +20,8 @@ func _init(w: int, h: int) -> void:
 
 
 func set_px(x: int, y: int, c: Color) -> void:
+	x += ox
+	y += oy
 	if x < 0 or y < 0 or x >= width or y >= height:
 		return
 	pixels[y * width + x] = c
@@ -56,6 +61,35 @@ func line(x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
 		set_px(int(round(lerpf(x0, x1, t))), int(round(lerpf(y0, y1, t))), c)
 
 
+## A line `w` pixels wide (thickened sideways for steep lines, upwards for flat ones).
+func thick_line(x0: int, y0: int, x1: int, y1: int, w: int, c: Color) -> void:
+	var steep := absi(y1 - y0) >= absi(x1 - x0)
+	for k in w:
+		var d := k - (w - 1) / 2
+		if steep:
+			line(x0 + d, y0, x1 + d, y1, c)
+		else:
+			line(x0, y0 + d, x1, y1 + d, c)
+
+
+## Draws another canvas rotated by `angle` (radians, counter-clockwise) about its point `pivot`, which lands on
+## `at` here. Nearest-pixel sampling, transparent pixels skipped. Ignores this canvas's offset.
+func blit_rotated(src: PixelCanvas, pivot: Vector2, angle: float, at: Vector2) -> void:
+	var ca := cos(angle)
+	var sa := sin(angle)
+	for y in height:
+		for x in width:
+			var dx := x - at.x
+			var dy := y - at.y
+			var sx := int(round(pivot.x + dx * ca + dy * sa))
+			var sy := int(round(pivot.y - dx * sa + dy * ca))
+			if sx < 0 or sy < 0 or sx >= src.width or sy >= src.height:
+				continue
+			var col := src.pixels[sy * src.width + sx]
+			if col.a != 0.0:
+				pixels[y * width + x] = col
+
+
 ## Dark 1-pixel border around everything drawn, so sprites stay readable on any background.
 func add_outline(c: Color) -> void:
 	var copy := pixels.duplicate()
@@ -72,11 +106,18 @@ func _opaque(p: PackedColorArray, x: int, y: int) -> bool:
 
 
 func to_image() -> Image:
-	var img := Image.create_empty(width, height, false, Image.FORMAT_RGBA8)
-	for y in height:
+	var data := PackedByteArray()
+	data.resize(width * height * 4)
+	var k := 0
+	for y in range(height - 1, -1, -1):
 		for x in width:
-			img.set_pixel(x, height - 1 - y, pixels[y * width + x])
-	return img
+			var col := pixels[y * width + x]
+			data[k] = col.r8
+			data[k + 1] = col.g8
+			data[k + 2] = col.b8
+			data[k + 3] = col.a8
+			k += 4
+	return Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, data)
 
 
 func to_texture() -> ImageTexture:

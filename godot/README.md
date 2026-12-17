@@ -32,11 +32,17 @@ The battlefield is 3D, 440 x 360 units, with randomly generated hills and woods.
 regiments that at least one of yours has a line of sight to: hills block the view and woods hide what is
 more than a few rows inside them. Missile troops shoot farther downhill and less far uphill.
 
+Every soldier is a pixel-art sprite in his faction's kit (Roman scuta and plumed helmets, Gallic long shields and
+checked trousers, Macedonian sarissas, Seleucid cataphracts, Egyptian headcloths and khopeshes...). Sprites are
+drawn in code (`scripts/battle/soldier_sprites.gd`) as animation sheets: idle, walk, run, attack, block, hit and
+death, with a few look variants per regiment.
+
 ## Tests and tools
 
 ```sh
 godot --headless --path godot -s res://tests/run_tests.gd          # rule tests (economy, building, recruiting, moving, battles)
 xvfb-run godot --path godot -s res://tests/screenshots.gd -- --out /tmp/shots   # scripted session with screenshots
+godot --headless --path godot -s res://tests/sprite_sheets.gd -- --out /tmp/sheets  # every faction's soldier sheets as PNGs
 godot --headless --path godot -s res://scripts/tools/build_map.gd  # rebuild the map raster after changing regions or coasts
 ```
 

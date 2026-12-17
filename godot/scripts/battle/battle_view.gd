@@ -11,6 +11,11 @@ extends Node3D
 ## and fight them man to man (every man in reach joins in, so a regiment hit in the flank fights back along its side
 ## and a flanking regiment wraps round); the men who fall are the ones fighting.
 ##
+## Every man is animated from his regiment's sprite sheet (see SoldierSprites): he idles, walks or runs with his own
+## stride, winds up, strikes and recovers against his opponent, raises his shield (or parries) when the other man
+## swings and staggers when a blow gets through, throws or shoots when his regiment looses a volley, and falls when
+## he dies before lying among the fallen.
+##
 ## Battle coordinates (x, z), kept in a Vector2 (x, y), map to the 3D world as (x, height, -z): the player, at
 ## negative z, is towards +Z and looks along -Z at the enemy.
 
@@ -30,6 +35,13 @@ const DUEL_LEASH := 9.0 ## how far a man leaves his place in the ranks to fight
 const PAIR_INTERVAL := 0.3 ## seconds between looks for a new opponent
 const PAIR_REACH := 9.0 ## farthest enemy a man will go for
 const CROWDING := 5.0 ## extra cost (distance squared) per man already fighting an enemy, to spread the fights out
+
+# Animation
+const WALK_STRIDE := 1.4 ## metres a man covers in one walk cycle (two steps); a horse covers twice as much
+const RUN_STRIDE := 2.4
+const DEATH_TIME := 0.75 ## seconds a man takes to fall
+const MAX_DYING := 400 ## men falling at the same moment, per sprite sheet
+const HURT := Color(1.0, 0.5, 0.45)
 
 const GROUND := Color(0.42, 0.5, 0.3)
 const GROUND_HIGH := Color(0.56, 0.58, 0.36)
@@ -60,20 +72,33 @@ class Formation:
 	var last_slot := PackedVector2Array() ## where his slot was last frame, to march with it
 	var pace := PackedFloat32Array() ## personal speed factor, about 1
 	var phase := PackedFloat32Array() ## personal 0..1 offset for drifting and swinging
+	var step := PackedFloat32Array() ## 0..1: where he is in his walking or running cycle
 	var foe := PackedInt32Array() ## index of the enemy soldier he fights, in foe_f, or -1
 	var foe_f: Array = [] ## the Formation of each man's opponent (null when none)
 	var enemies: Array = [] ## formations in melee with this one this frame
 	var pair_timer := 0.0
 	var last_forward := Vector2.ZERO
 	var count := 0
-	var texture: Texture2D
+	var sheet: SoldierSprites.Sheet
 	var height := FOOT_HEIGHT
 	var size := Vector2.ZERO ## sprite size in battle units
 	var node: MultiMeshInstance3D
 	var buffer := PackedFloat32Array()
 
+## Men falling right now, drawn from one sprite sheet.
+class Dying:
+	var node: MultiMeshInstance3D
+	var size := Vector2.ZERO
+	var pos := PackedVector2Array()
+	var hgt := PackedFloat32Array()
+	var start := PackedFloat32Array() ## when he was struck down (view clock)
+	var flip := PackedFloat32Array()
+	var variant := PackedFloat32Array()
+	var rnd := PackedFloat32Array() ## how he will lie once fallen
+
 var _formations := {} # BattleUnit -> Formation
 var _fallen := {} # Texture2D -> MultiMeshInstance3D
+var _dying := {} # SoldierSprites.Sheet -> Dying
 var _materials := {} # Texture2D -> ShaderMaterial
 var _clock := 0.0
 var _quad: QuadMesh
@@ -99,11 +124,11 @@ func setup(simulation: BattleSimulation, owner: BattleScreen) -> void:
 	_quad.size = Vector2.ONE
 	_quad.center_offset = Vector3(0, 0.5, 0)
 	for u in sim.units:
-		var tex := SoldierSprites.create(u.unit_class, u.side.color, u.is_general)
+		var sheet := SoldierSprites.sheet(u.unit_class, u.side.color, u.is_general, u.side.faction_id)
 		var f := Formation.new()
-		f.texture = tex
-		f.height = HORSE_HEIGHT if SoldierSprites.is_mounted(u.unit_class, u.is_general) else FOOT_HEIGHT
-		f.size = Vector2(f.height * tex.get_width() / float(tex.get_height()), f.height)
+		f.sheet = sheet
+		f.height = HORSE_HEIGHT if sheet.mounted else FOOT_HEIGHT
+		f.size = Vector2(f.height * sheet.frame_size.x / float(sheet.frame_size.y), f.height)
 		f.count = u.men
 		var capacity := maxi(1, u.start_men)
 		f.pos.resize(capacity)
@@ -112,12 +137,14 @@ func setup(simulation: BattleSimulation, owner: BattleScreen) -> void:
 		f.last_slot.resize(capacity)
 		f.pace.resize(capacity)
 		f.phase.resize(capacity)
+		f.step.resize(capacity)
 		f.foe.resize(capacity)
 		f.foe.fill(-1)
 		f.foe_f.resize(capacity)
 		for i in capacity:
 			f.pace[i] = 0.92 + 0.16 * hash01(u.id * 6151 + i * 17)
 			f.phase[i] = hash01(u.id * 3079 + i * 101)
+			f.step[i] = hash01(u.id * 911 + i * 7)
 		for i in f.count:
 			f.pos[i] = _slot(u, i, f.count)
 			f.last_slot[i] = f.pos[i]
@@ -434,7 +461,7 @@ func _create_formation_node(f: Formation, capacity: int) -> void:
 		f.buffer[o + 15] = 1.0
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = mm
-	node.material_override = _soldier_material(f.texture)
+	node.material_override = _soldier_material(f.sheet.texture)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.custom_aabb = _everywhere
 	add_child(node)
@@ -446,6 +473,8 @@ func _soldier_material(tex: Texture2D) -> ShaderMaterial:
 		var mat := ShaderMaterial.new()
 		mat.shader = SOLDIER_SHADER
 		mat.set_shader_parameter("sprite", tex)
+		mat.set_shader_parameter("frames", SoldierSprites.FRAMES)
+		mat.set_shader_parameter("variants", SoldierSprites.VARIANTS)
 		_materials[tex] = mat
 	return _materials[tex]
 
@@ -480,6 +509,7 @@ func _process(delta: float) -> void:
 		f.node.visible = shown
 		if shown:
 			_write_formation(u, f, cam_right)
+	_update_dying()
 	_deploy_zone.visible = screen.phase == BattleScreen.Phase.DEPLOY
 	_draw_overlays()
 	_draw_volleys()
@@ -491,7 +521,11 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 	while f.count > alive:
 		var victim := _pick_victim(u, f)
 		if u.status != BattleUnit.Status.FLED:
-			_add_fallen(f, f.pos[victim], sim.rng.randf())
+			var rnd := sim.rng.randf()
+			if f.node.visible:
+				_add_dying(f, victim, rnd)
+			else:
+				_add_fallen(f.sheet, f.size, f.pos[victim], rnd)
 		_remove_soldier(f, victim)
 	if not u.is_active():
 		return
@@ -561,6 +595,9 @@ func _update_formation(u: BattleUnit, f: Formation, dt: float, snap: bool) -> vo
 			desired = desired.normalized() * limit
 		f.vel[i] = f.vel[i].move_toward(desired, accel * f.pace[i] * dt)
 		f.pos[i] += f.vel[i] * dt
+		var v := f.vel[i].length()
+		var stride := (RUN_STRIDE if v > u.speed * 1.2 else WALK_STRIDE) * (2.0 if f.sheet.mounted else 1.0)
+		f.step[i] = fposmod(f.step[i] + v * dt / stride, 1.0)
 	# Marching men keep their spacing by keeping their places; in a melee or a rout they jostle.
 	if in_melee or routing:
 		_keep_apart(u, f, dt)
@@ -592,6 +629,10 @@ func _remove_soldier(f: Formation, victim: int) -> void:
 		f.last_slot[victim] = f.last_slot[last]
 		f.pace[victim] = f.pace[last]
 		f.phase[victim] = f.phase[last]
+		f.step[victim] = f.step[last]
+		var o := victim * FLOATS_PER_SOLDIER
+		var ol := last * FLOATS_PER_SOLDIER
+		f.buffer[o + 16] = f.buffer[ol + 16]
 		f.foe[victim] = f.foe[last]
 		f.foe_f[victim] = f.foe_f[last]
 		for g: Formation in f.enemies:
@@ -729,6 +770,7 @@ func _reassign_slots(u: BattleUnit, f: Formation) -> void:
 	var vel := f.vel.duplicate()
 	var pace := f.pace.duplicate()
 	var phase := f.phase.duplicate()
+	var step := f.step.duplicate()
 	for s in n:
 		var i := order[s]
 		f.pos[s] = pos[i]
@@ -736,6 +778,7 @@ func _reassign_slots(u: BattleUnit, f: Formation) -> void:
 		f.vel[s] = vel[i]
 		f.pace[s] = pace[i]
 		f.phase[s] = phase[i]
+		f.step[s] = step[i]
 		f.last_slot[s] = _slot(u, s, n)
 	# Pairings refer to old places: let everyone involved find his man again.
 	for i in n:
@@ -748,41 +791,88 @@ func _reassign_slots(u: BattleUnit, f: Formation) -> void:
 				g.foe_f[k] = null
 
 
-## Copies the soldiers' positions into the MultiMesh: each stands on the ground, bobbing while on the move.
+## Copies the soldiers into the MultiMesh: where each stands, which way he faces and which animation frame he shows.
 func _write_formation(u: BattleUnit, f: Formation, cam_right: Vector2) -> void:
 	# Sprites are drawn facing right on screen; each man is mirrored when he faces left as seen by the camera: towards
 	# his opponent, where he walks when on the move, else the regiment's way.
-	var walk_speed := u.speed * 0.35
+	var walk_speed := u.speed * 0.3
+	var shot_age := sim.time - u.last_shot_time
+	var block_chance := 0.7 if f.sheet.has_shield else 0.4
 	var buf := f.buffer
 	for i in f.count:
 		var o := i * FLOATS_PER_SOLDIER
 		var p := f.pos[i]
 		var v := f.vel[i]
 		var speed := v.length()
-		var lift := 0.0
 		var face := u.forward
+		var frame := SoldierSprites.IDLE + int(fposmod(_clock * 0.45 + f.phase[i] * 2.0, 2.0))
+		var hurt := false
 		var j := f.foe[i]
 		var opp: Formation = f.foe_f[i] if j >= 0 else null
 		if opp != null and j < opp.count:
-			# Swing at him: a quick lunge now and then, each man in his own rhythm.
+			# Man to man: each swings in his own rhythm; between his own blows he blocks the other's, or takes them.
 			var to_foe := opp.pos[j] - p
 			face = to_foe
-			var swing := pow(maxf(0.0, sin(_clock * (3.2 + f.pace[i] * 1.5) + f.phase[i] * TAU)), 4.0)
-			p += to_foe.normalized() * swing * 0.35
-			lift = swing * 0.06
+			var dir := to_foe.normalized()
+			var mine := _swing(f, i)
+			var theirs := _swing(opp, j)
+			if mine < 0.2:
+				frame = SoldierSprites.ATTACK
+			elif mine < 0.32:
+				frame = SoldierSprites.ATTACK + 1
+				p += dir * 0.3
+			elif mine < 0.44:
+				frame = SoldierSprites.ATTACK + 2
+				p += dir * 0.15
+			elif theirs >= 0.2 and theirs < 0.44:
+				var blow := floori(_clock * _swing_rate(opp, j) + opp.phase[j] * 3.7)
+				if hash01(blow * 7919 + i * 131 + u.id * 31) < block_chance:
+					frame = SoldierSprites.BLOCK
+				else:
+					frame = SoldierSprites.HIT
+					hurt = true
+					p -= dir * 0.15
 		elif speed > walk_speed:
 			face = v
-			lift = absf(sin(_clock * (5.0 + speed * 0.9) + f.phase[i] * 6.0)) * 0.12
+			var running := speed > u.speed * 1.2
+			frame = (SoldierSprites.RUN if running else SoldierSprites.WALK) + mini(3, int(f.step[i] * 4.0))
+		elif shot_age < 1.2:
+			# Loosing a volley: each man throws or shoots a moment after the next.
+			var t := shot_age - f.phase[i] * 0.45
+			if t >= 0.0 and t < 0.65:
+				face = u.last_shot_at - p
+				frame = SoldierSprites.ATTACK + (0 if t < 0.32 else (1 if t < 0.45 else 2))
 		var side := face.dot(cam_right)
 		if absf(side) > 0.2 * face.length():
 			buf[o + 16] = 1.0 if side < 0.0 else 0.0
+		buf[o + 17] = frame
+		buf[o + 18] = _variant(f.phase[i])
+		var tint := HURT if hurt else Color(0.95, 0.95, 0.95)
+		buf[o + 12] = tint.r
+		buf[o + 13] = tint.g
+		buf[o + 14] = tint.b
 		buf[o + 3] = p.x
-		buf[o + 7] = f.hgt[i] + lift - 0.05
+		buf[o + 7] = f.hgt[i] - 0.05
 		buf[o + 11] = -p.y
 	f.buffer = buf
 	var mm := f.node.multimesh
 	mm.buffer = buf
 	mm.visible_instance_count = f.count
+
+
+## Blows a man strikes per second.
+static func _swing_rate(f: Formation, i: int) -> float:
+	return 0.75 + 0.3 * f.pace[i]
+
+
+## Where a fighting man is in his cycle of blows, 0..1: wind-up, strike and recovery come first (up to 0.44).
+func _swing(f: Formation, i: int) -> float:
+	return fposmod(_clock * _swing_rate(f, i) + f.phase[i] * 3.7, 1.0)
+
+
+## Which look variant (sheet row) a man wears, fixed by his personal phase.
+static func _variant(phase: float) -> float:
+	return float(int(phase * 977.0) % SoldierSprites.VARIANTS)
 
 
 ## Where soldier i of n stands: a slot in the ranks, or a loose crowd when routing.
@@ -805,9 +895,84 @@ func _slot(u: BattleUnit, i: int, n: int) -> Vector2:
 	return u.position + u.right() * x + u.forward * z
 
 
+## Soldier i of a regiment is struck down: he plays his death where he stood, then joins the fallen.
+func _add_dying(f: Formation, i: int, rnd: float) -> void:
+	var d: Dying = _dying.get(f.sheet)
+	if d == null:
+		d = Dying.new()
+		d.size = f.size
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.use_custom_data = true
+		mm.mesh = _quad
+		mm.instance_count = MAX_DYING
+		mm.visible_instance_count = 0
+		d.node = MultiMeshInstance3D.new()
+		d.node.multimesh = mm
+		d.node.material_override = _soldier_material(f.sheet.texture)
+		d.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		d.node.custom_aabb = _everywhere
+		add_child(d.node)
+		_dying[f.sheet] = d
+	if d.pos.size() >= MAX_DYING:
+		_add_fallen(f.sheet, f.size, f.pos[i], rnd)
+		return
+	d.pos.append(f.pos[i])
+	d.hgt.append(f.hgt[i])
+	d.start.append(_clock)
+	d.flip.append(f.buffer[i * FLOATS_PER_SOLDIER + 16])
+	d.variant.append(_variant(f.phase[i]))
+	d.rnd.append(rnd)
+
+
+## Plays the falling men's death frames; those who have hit the ground join the fallen.
+func _update_dying() -> void:
+	for sheet: SoldierSprites.Sheet in _dying:
+		var d: Dying = _dying[sheet]
+		var k := 0
+		while k < d.pos.size():
+			if _clock - d.start[k] >= DEATH_TIME:
+				_add_fallen(sheet, d.size, d.pos[k], d.rnd[k])
+				d.pos.remove_at(k)
+				d.hgt.remove_at(k)
+				d.start.remove_at(k)
+				d.flip.remove_at(k)
+				d.variant.remove_at(k)
+				d.rnd.remove_at(k)
+			else:
+				k += 1
+		var n := d.pos.size()
+		var mm := d.node.multimesh
+		mm.visible_instance_count = n
+		if n == 0:
+			continue
+		var buf := PackedFloat32Array()
+		buf.resize(MAX_DYING * FLOATS_PER_SOLDIER)
+		for i in n:
+			var o := i * FLOATS_PER_SOLDIER
+			var t := (_clock - d.start[i]) / DEATH_TIME
+			buf[o] = d.size.x
+			buf[o + 5] = d.size.y
+			buf[o + 10] = 1.0
+			buf[o + 3] = d.pos[i].x
+			buf[o + 7] = d.hgt[i] - 0.05
+			buf[o + 11] = -d.pos[i].y
+			var shade := lerpf(0.95, 0.7, t)
+			buf[o + 12] = shade
+			buf[o + 13] = shade
+			buf[o + 14] = shade
+			buf[o + 15] = 1.0
+			buf[o + 16] = d.flip[i]
+			buf[o + 17] = SoldierSprites.DEATH + mini(2, int(t * 3.0))
+			buf[o + 18] = d.variant[i]
+		mm.buffer = buf
+
+
 ## A fallen soldier: his sprite lying flat on the ground, darkened.
-func _add_fallen(f: Formation, pos: Vector2, rnd: float) -> void:
-	var node: MultiMeshInstance3D = _fallen.get(f.texture)
+func _add_fallen(sheet: SoldierSprites.Sheet, size: Vector2, pos: Vector2, rnd: float) -> void:
+	var tex := sheet.corpse
+	var node: MultiMeshInstance3D = _fallen.get(tex)
 	if node == null:
 		var plane := PlaneMesh.new()
 		plane.size = Vector2.ONE
@@ -817,7 +982,7 @@ func _add_fallen(f: Formation, pos: Vector2, rnd: float) -> void:
 		mm.instance_count = MAX_FALLEN_PER_SPRITE
 		mm.visible_instance_count = 0
 		var mat := StandardMaterial3D.new()
-		mat.albedo_texture = f.texture
+		mat.albedo_texture = tex
 		mat.albedo_color = Color(0.5, 0.46, 0.43)
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -830,13 +995,13 @@ func _add_fallen(f: Formation, pos: Vector2, rnd: float) -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.custom_aabb = _everywhere
 		add_child(node)
-		_fallen[f.texture] = node
+		_fallen[tex] = node
 	var mm := node.multimesh
 	var n := mm.visible_instance_count
 	if n >= MAX_FALLEN_PER_SPRITE:
 		return
 	var angle := (rnd - 0.5) * 0.8 + PI * 0.5 + (PI if rnd > 0.5 else 0.0)
-	var basis := Basis(Vector3.UP, angle) * Basis.from_scale(Vector3(f.size.x, 1.0, f.size.y))
+	var basis := Basis(Vector3.UP, angle) * Basis.from_scale(Vector3(size.x, 1.0, size.y))
 	mm.set_instance_transform(n, Transform3D(basis, ground(pos, 0.06)))
 	mm.visible_instance_count = n + 1
 

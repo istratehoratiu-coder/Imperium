@@ -33,6 +33,9 @@ var speed: float
 var missile_range: float
 var ammo := 0
 var fire_cooldown := 0.0
+## When (battle time) and where the regiment last loosed a volley, for the throwing and shooting animations.
+var last_shot_time := -100.0
+var last_shot_at := Vector2.ZERO
 
 var position := Vector2.ZERO
 var forward := Vector2(0, 1)
