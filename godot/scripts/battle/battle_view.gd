@@ -1,6 +1,6 @@
 class_name BattleView
 extends Node3D
-## Draws the battle in 3D: sky and sun, the hilly ground and its woods, every soldier as an upright pixel-art
+## Draws the battle in 3D: sky and sun, the hilly ground and its woods, every soldier as an upright, lit sprite
 ## billboard standing on the terrain, the fallen, missile volleys, drawn paths, the command radius, the selection
 ## and the deployment zone.
 ##
@@ -47,12 +47,15 @@ const DEATH_TIME := 0.75 ## seconds a man takes to fall
 const MAX_DYING := 400 ## men falling at the same moment, per sprite sheet
 const HURT := Color(1.0, 0.5, 0.45)
 
-const GROUND := Color(0.42, 0.5, 0.3)
-const GROUND_HIGH := Color(0.56, 0.58, 0.36)
-const FOREST_FLOOR := Color(0.25, 0.31, 0.17)
-const TRUNK := Color(0.33, 0.23, 0.14)
-const LEAVES := Color(0.11, 0.22, 0.09)
-const LEAVES_LIGHT := Color(0.15, 0.28, 0.11)
+# Natural colours (sRGB): meadow, drier upland grass, shaded forest floor, bark and foliage.
+const GROUND := Color(0.36, 0.42, 0.22)
+const GROUND_HIGH := Color(0.46, 0.46, 0.27)
+const FOREST_FLOOR := Color(0.22, 0.22, 0.13)
+const TRUNK := Color(0.36, 0.29, 0.22)
+const PINE := Color(0.22, 0.32, 0.2)
+const PINE_LIGHT := Color(0.3, 0.4, 0.24)
+const OAK := Color(0.3, 0.38, 0.17)
+const OAK_LIGHT := Color(0.45, 0.5, 0.24)
 const DEPLOY_ZONE := Color(0.55, 0.85, 0.4, 0.28)
 const DEPLOY_EDGE := Color(0.8, 0.95, 0.6, 0.9)
 const COMMAND_RING := Color(1.0, 0.85, 0.3, 0.85)
@@ -63,6 +66,8 @@ const RUN_PATH := Color(1.0, 0.55, 0.15)
 const FIELD_EDGE := Color(0.25, 0.2, 0.12, 0.7)
 
 const SOLDIER_SHADER := preload("res://shaders/battle_soldier.gdshader")
+const GROUND_SHADER := preload("res://shaders/battle_ground.gdshader")
+const TREE_SHADER := preload("res://shaders/battle_tree.gdshader")
 
 var sim: BattleSimulation
 var screen: BattleScreen
@@ -101,6 +106,7 @@ class Dying:
 	var rnd := PackedFloat32Array() ## how he will lie once fallen
 
 var _formations := {} # BattleUnit -> Formation
+var _to_sun := Vector3(0.4, 0.75, 0.5) ## world direction towards the sun, for lighting the soldier sprites
 var _fallen := {} # Texture2D -> MultiMeshInstance3D
 var _dying := {} # SoldierSprites.Sheet -> Dying
 var _materials := {} # Texture2D -> ShaderMaterial
@@ -207,33 +213,43 @@ func ray_to_ground(from: Vector3, dir: Vector3) -> Variant:
 
 func _build_environment() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.33, 0.52, 0.78)
-	sky_material.sky_horizon_color = Color(0.74, 0.79, 0.82)
-	sky_material.ground_horizon_color = Color(0.74, 0.79, 0.82)
-	sky_material.ground_bottom_color = Color(0.32, 0.36, 0.28)
+	sky_material.sky_top_color = Color(0.36, 0.5, 0.7)
+	sky_material.sky_horizon_color = Color(0.76, 0.78, 0.78)
+	sky_material.ground_horizon_color = Color(0.7, 0.71, 0.68)
+	sky_material.ground_bottom_color = Color(0.27, 0.28, 0.22)
+	sky_material.sun_angle_max = 20.0
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 0.7
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# Aerial perspective: distant ground and woods fade into a pale haze.
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.84)
-	env.fog_density = 0.00018
-	env.fog_sky_affect = 0.15
+	env.fog_light_color = Color(0.68, 0.72, 0.74)
+	env.fog_density = 0.0004
+	env.fog_sky_affect = 0.1
+	env.fog_aerial_perspective = 0.25
+	# A slightly muted, warm grade, like daylight through dust.
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 0.88
+	env.adjustment_contrast = 1.06
+	env.adjustment_brightness = 1.08
 	var world := WorldEnvironment.new()
 	world.environment = env
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48.0, -30.0, 0.0)
-	sun.light_energy = 1.15
-	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.light_energy = 1.4
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.shadow_blur = 1.5
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 320.0
 	add_child(sun)
+	_to_sun = sun.transform.basis.z.normalized()
 
 
 ## The terrain as one mesh straight from the height map, coloured by height and woods.
@@ -286,10 +302,8 @@ func _build_ground() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = GROUND_SHADER
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = mat
@@ -297,10 +311,11 @@ func _build_ground() -> void:
 	add_child(node)
 
 
-## Woods: simple low-poly trees, all in one MultiMesh. A few lone trees dot the open ground too.
+## Woods: broadleaf trees and conifers, one MultiMesh per kind. A few lone trees dot the open ground too.
 func _build_trees() -> void:
 	var transforms: Array[Transform3D] = []
 	var tints: Array[Color] = []
+	var kinds: Array[int] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain.cols * 7919 + int(terrain.heights[terrain.heights.size() / 2] * 1000.0)
 	var spacing := 4.2
@@ -315,60 +330,119 @@ func _build_trees() -> void:
 				var s := rng.randf_range(0.75, 1.3)
 				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.9, 1.2), s))
 				transforms.append(Transform3D(basis, ground(p, -0.3)))
-				var shade := rng.randf_range(0.8, 1.15)
-				tints.append(Color(shade, shade * rng.randf_range(0.95, 1.08), shade))
+				var shade := rng.randf_range(0.82, 1.12)
+				tints.append(Color(shade * rng.randf_range(0.94, 1.06), shade, shade * rng.randf_range(0.9, 1.05)))
+				kinds.append(1 if rng.randf() < 0.45 + 0.3 * terrain.height_at(p) / 16.0 else 0)
 			x += spacing
 		y += spacing
 	if transforms.is_empty():
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = _tree_mesh()
-	mm.instance_count = transforms.size()
-	for i in transforms.size():
-		mm.set_instance_transform(i, transforms[i])
-		mm.set_instance_color(i, tints[i])
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	node.material_override = mat
-	add_child(node)
+	# Broadleaf (oak, beech) and conifers, each kind one MultiMesh.
+	for kind in 2:
+		var idx: Array[int] = []
+		for i in transforms.size():
+			if kinds[i] == kind:
+				idx.append(i)
+		if idx.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _pine_mesh() if kind == 1 else _oak_mesh()
+		mm.instance_count = idx.size()
+		for j in idx.size():
+			mm.set_instance_transform(j, transforms[idx[j]])
+			mm.set_instance_color(j, tints[idx[j]])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		var mat := ShaderMaterial.new()
+		mat.shader = TREE_SHADER
+		node.material_override = mat
+		add_child(node)
 
 
-static func _tree_mesh() -> ArrayMesh:
+## A conifer: a tall trunk and drooping, ragged tiers of needles that narrow towards the top.
+static func _pine_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_cylinder(st, 0.35, 0.0, 2.4, 6, TRUNK)
-	_cone(st, 2.7, 1.8, 4.4, 8, LEAVES)
-	_cone(st, 2.0, 4.0, 4.6, 8, LEAVES_LIGHT)
+	_cylinder(st, 0.28, 0.0, 6.5, 6, TRUNK)
+	var tiers := 5
+	for t in tiers:
+		var k := t / float(tiers - 1)
+		var radius := lerpf(2.6, 0.9, k)
+		var base_y := lerpf(1.6, 6.4, k)
+		_skirt(st, radius, base_y, lerpf(3.0, 2.2, k), 11, PINE.lerp(PINE_LIGHT, k), 1.2, t * 1.7)
 	return st.commit()
 
 
-static func _cone(st: SurfaceTool, radius: float, base_y: float, height: float, sides: int, col: Color) -> void:
+## A broadleaf tree: a short trunk forking into a crown of lumpy, overlapping clumps of leaves.
+static func _oak_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cylinder(st, 0.35, 0.0, 3.2, 6, TRUNK)
+	var clumps := [Vector4(0.0, 4.6, 0.0, 2.3), Vector4(1.5, 4.0, 0.6, 1.6), Vector4(-1.3, 4.2, -0.8, 1.7),
+		Vector4(0.4, 5.6, -1.1, 1.5), Vector4(-0.6, 5.4, 1.2, 1.5), Vector4(0.9, 3.6, -1.4, 1.3)]
+	for i in clumps.size():
+		var c: Vector4 = clumps[i]
+		_clump(st, Vector3(c.x, c.y, c.z), c.w, i * 3.1)
+	return st.commit()
+
+
+## A cone whose rim zig-zags in and out and droops, like a tier of branches.
+static func _skirt(st: SurfaceTool, radius: float, base_y: float, height: float, sides: int, col: Color, droop: float, seed_value: float) -> void:
 	var tip := Vector3(0.0, base_y + height, 0.0)
-	for i in sides:
-		var a0 := TAU * i / sides
-		var a1 := TAU * (i + 1) / sides
-		var p0 := Vector3(cos(a0) * radius, base_y, sin(a0) * radius)
-		var p1 := Vector3(cos(a1) * radius, base_y, sin(a1) * radius)
-		var n0 := Vector3(cos(a0) * height, radius, sin(a0) * height).normalized()
-		var n1 := Vector3(cos(a1) * height, radius, sin(a1) * height).normalized()
-		st.set_color(col)
-		st.set_normal(n0)
+	var rim: Array[Vector3] = []
+	for i in sides * 2:
+		var a := TAU * i / (sides * 2) + seed_value
+		var r := radius * (1.0 if i % 2 == 0 else 0.68) * (0.9 + 0.2 * sin(seed_value * 3.0 + i * 1.7))
+		var y := base_y - (droop * 0.5 if i % 2 == 0 else 0.0)
+		rim.append(Vector3(cos(a) * r, y, sin(a) * r))
+	for i in rim.size():
+		var p0 := rim[i]
+		var p1 := rim[(i + 1) % rim.size()]
+		var n := (p1 - p0).cross(tip - p0).normalized()
+		if n.y < 0.0:
+			n = -n
+		var nn := (n + Vector3(p0.x, 0.0, p0.z).normalized() * 0.6).normalized()
+		st.set_color(col.darkened(0.15))
+		st.set_normal(nn)
 		st.add_vertex(p0)
-		st.set_normal(n1)
 		st.add_vertex(p1)
-		st.set_normal((n0 + n1).normalized())
+		st.set_color(col.lightened(0.05))
+		st.set_normal(Vector3.UP.lerp(nn, 0.5).normalized())
 		st.add_vertex(tip)
-		st.set_color(col.darkened(0.35))
+		# Underside, in deep shade.
+		st.set_color(col.darkened(0.4))
 		st.set_normal(Vector3.DOWN)
-		st.add_vertex(Vector3(0.0, base_y, 0.0))
+		st.add_vertex(Vector3(0.0, base_y + height * 0.15, 0.0))
 		st.add_vertex(p1)
 		st.add_vertex(p0)
+
+
+## A lumpy ball of leaves: a low-poly sphere pushed in and out by noise, darker underneath.
+static func _clump(st: SurfaceTool, centre: Vector3, radius: float, seed_value: float) -> void:
+	var rings := 5
+	var segs := 8
+	var pts := []
+	for r in rings + 1:
+		var row: Array[Vector3] = []
+		var lat := PI * r / rings - PI * 0.5
+		for s in segs:
+			var lon := TAU * s / segs + r * 0.4
+			var dir := Vector3(cos(lat) * cos(lon), sin(lat), cos(lat) * sin(lon))
+			var bump := 1.0 + 0.22 * sin(seed_value + lon * 3.0 + lat * 2.0) * cos(seed_value * 1.3 + lat * 3.0)
+			row.append(dir * bump)
+		pts.append(row)
+	for r in rings:
+		for s in segs:
+			var quad: Array[Vector3] = [pts[r][s], pts[r][(s + 1) % segs], pts[r + 1][(s + 1) % segs], pts[r + 1][s]]
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				for k in tri:
+					var d: Vector3 = quad[k]
+					var light := clampf(0.5 + d.y * 0.5, 0.0, 1.0)
+					st.set_color(OAK.darkened(0.3).lerp(OAK_LIGHT, light))
+					st.set_normal(d.normalized())
+					st.add_vertex(centre + Vector3(d.x * radius, d.y * radius * 0.85, d.z * radius))
 
 
 static func _cylinder(st: SurfaceTool, radius: float, base_y: float, height: float, sides: int, col: Color) -> void:
@@ -380,8 +454,8 @@ static func _cylinder(st: SurfaceTool, radius: float, base_y: float, height: flo
 		var n1 := Vector3(cos(a1), 0.0, sin(a1))
 		var b0 := n0 * radius + Vector3(0, base_y, 0)
 		var b1 := n1 * radius + Vector3(0, base_y, 0)
-		var t0 := b0 + Vector3(0, height, 0)
-		var t1 := b1 + Vector3(0, height, 0)
+		var t0 := n0 * radius * 0.6 + Vector3(0, base_y + height, 0)
+		var t1 := n1 * radius * 0.6 + Vector3(0, base_y + height, 0)
 		for v in [[n0, b0], [n1, b1], [n1, t1], [n0, b0], [n1, t1], [n0, t0]]:
 			st.set_normal(v[0])
 			st.add_vertex(v[1])
@@ -477,6 +551,8 @@ func _soldier_material(tex: Texture2D) -> ShaderMaterial:
 		var mat := ShaderMaterial.new()
 		mat.shader = SOLDIER_SHADER
 		mat.set_shader_parameter("sprite", tex)
+		mat.set_shader_parameter("sprite_smooth", tex)
+		mat.set_shader_parameter("to_sun", _to_sun)
 		mat.set_shader_parameter("frames", SoldierSprites.FRAMES)
 		mat.set_shader_parameter("variants", SoldierSprites.VARIANTS)
 		_materials[tex] = mat
@@ -1001,7 +1077,7 @@ func _add_fallen(sheet: SoldierSprites.Sheet, size: Vector2, pos: Vector2, rnd: 
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		mat.alpha_scissor_threshold = 0.5
-		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		node = MultiMeshInstance3D.new()
 		node.multimesh = mm
